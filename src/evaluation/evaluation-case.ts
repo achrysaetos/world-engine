@@ -8,6 +8,7 @@ const SetupTurnSchema = z.object({
 
 export const EvaluationCaseSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
+  version: z.literal(1),
   title: z.string().min(1),
   worldSeedId: z.literal("salt-archive"),
   setupTurns: z.array(SetupTurnSchema),

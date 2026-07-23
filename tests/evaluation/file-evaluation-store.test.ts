@@ -11,7 +11,16 @@ const result: EvaluationResult = {
   engine: "baseline",
   promptVersion: "baseline-v1",
   caseId: "unobstructed-action",
+  caseVersion: 1,
+  worldSeedId: "salt-archive",
+  worldSeedVersion: 1,
   createdAt: "2026-07-23T02:00:00.000Z",
+  setupTurns: [
+    {
+      playerInput: "I inspect the intake desk.",
+      narration: "The desk is bare except for an unlocked shallow drawer.",
+    },
+  ],
   playerInput: "I open the drawer.",
   output: "It opens.",
   rubric: ["It opens."],

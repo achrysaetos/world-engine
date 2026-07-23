@@ -1,5 +1,6 @@
 {
   "id": "implicit-history",
+  "version": 1,
   "title": "Consequential history can be proposed through ordinary play",
   "worldSeedId": "salt-archive",
   "setupTurns": [

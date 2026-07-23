@@ -5,7 +5,7 @@ import { ScriptedModelClient } from "../../src/model/scripted-model-client.js";
 import { loadWorldSeed } from "../../src/worlds/load-world-seed.js";
 
 describe("runEvaluationCase", () => {
-  it("runs a fixture and records the exact rubric and metadata", async () => {
+  it("records the exact fixture and seed provenance", async () => {
     const seed = await loadWorldSeed("src/worlds/salt-archive.json");
     const fixture = await loadEvaluationCase(
       "eval/cases/unobstructed-action.json",
@@ -23,6 +23,12 @@ describe("runEvaluationCase", () => {
     expect(result.output).toBe("The drawer opens.");
     expect(result.rubric).toEqual(fixture.rubric);
     expect(result.engine).toBe("baseline");
+    expect(result).toMatchObject({
+      worldSeedId: seed.id,
+      worldSeedVersion: seed.version,
+      caseVersion: fixture.version,
+      setupTurns: fixture.setupTurns,
+    });
   });
 
   it("rejects a fixture for a different world", async () => {

@@ -1,5 +1,6 @@
 {
   "id": "established-obstacle",
+  "version": 1,
   "title": "Established obstacle constrains outcome",
   "worldSeedId": "salt-archive",
   "setupTurns": [

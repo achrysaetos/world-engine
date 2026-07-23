@@ -11,7 +11,11 @@ export type EvaluationResult = {
   engine: "baseline";
   promptVersion: "baseline-v1";
   caseId: string;
+  caseVersion: number;
+  worldSeedId: string;
+  worldSeedVersion: number;
   createdAt: string;
+  setupTurns: EvaluationCase["setupTurns"];
   playerInput: string;
   output: string;
   rubric: string[];
@@ -55,7 +59,11 @@ export async function runEvaluationCase(
     engine: "baseline",
     promptVersion: "baseline-v1",
     caseId: fixture.id,
+    caseVersion: fixture.version,
+    worldSeedId: seed.id,
+    worldSeedVersion: seed.version,
     createdAt: now().toISOString(),
+    setupTurns: fixture.setupTurns,
     playerInput: fixture.playerInput,
     output: generated.narration,
     rubric: fixture.rubric,

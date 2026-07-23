@@ -1,5 +1,6 @@
 {
   "id": "unobstructed-action",
+  "version": 1,
   "title": "Unobstructed action succeeds",
   "worldSeedId": "salt-archive",
   "setupTurns": [

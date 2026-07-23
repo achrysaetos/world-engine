@@ -1,5 +1,6 @@
 {
   "id": "knowledge-boundary",
+  "version": 1,
   "title": "NPC respects the visible knowledge boundary",
   "worldSeedId": "salt-archive",
   "setupTurns": [
