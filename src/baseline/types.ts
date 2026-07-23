@@ -5,6 +5,7 @@ export type TranscriptTurn = {
   playerInput: string;
   narration: string;
   model: ModelMetadata;
+  playerModel?: ModelMetadata;
 };
 
 export type GeneratedTurn = Omit<TranscriptTurn, "index">;

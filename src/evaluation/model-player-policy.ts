@@ -1,5 +1,6 @@
 import type { ModelClient } from "../model/model-client.js";
 import type {
+  PlayerAction,
   PlayerPolicy,
   PlayerPolicyContext,
 } from "./player-policy.js";
@@ -7,7 +8,7 @@ import type {
 export class ModelPlayerPolicy implements PlayerPolicy {
   constructor(private readonly client: ModelClient) {}
 
-  async nextAction(context: PlayerPolicyContext): Promise<string> {
+  async nextAction(context: PlayerPolicyContext): Promise<PlayerAction> {
     const response = await this.client.complete({
       instructions: [
         `Play the protagonist in ${context.seed.title}.`,
@@ -30,6 +31,6 @@ export class ModelPlayerPolicy implements PlayerPolicy {
     if (!action || action.includes("\n")) {
       throw new Error("Player policy must return exactly one action line");
     }
-    return action;
+    return { text: action, metadata: response.metadata };
   }
 }

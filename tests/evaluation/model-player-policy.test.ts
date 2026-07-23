@@ -10,12 +10,20 @@ import { loadWorldSeed } from "../../src/worlds/load-world-seed.js";
 
 class RecordingModelClient implements ModelClient {
   request?: ModelRequest;
+  readonly metadata = {
+    provider: "test",
+    model: "recording",
+    latencyMs: 12,
+    inputTokens: 34,
+    outputTokens: 5,
+    responseId: "response-1",
+  };
 
   async complete(request: ModelRequest): Promise<ModelResponse> {
     this.request = request;
     return {
       text: "I ask Mara for the truth.",
-      metadata: { provider: "test", model: "recording", latencyMs: 0 },
+      metadata: this.metadata,
     };
   }
 }
@@ -34,7 +42,29 @@ describe("ModelPlayerPolicy", () => {
       objective: "Learn why Mara signed the dismissal report.",
     });
 
-    expect(action).toBe("I ask Mara for the truth.");
+    expect(action).toEqual({
+      text: "I ask Mara for the truth.",
+      metadata: {
+        provider: "scripted",
+        model: "scripted-model",
+        latencyMs: 0,
+      },
+    });
+  });
+
+  it("returns the exact player model metadata", async () => {
+    const client = new RecordingModelClient();
+    const policy = new ModelPlayerPolicy(client);
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+
+    const action = await policy.nextAction({
+      seed,
+      opening: seed.opening,
+      turns: [],
+      objective: "Learn why Mara signed the dismissal report.",
+    });
+
+    expect(action.metadata).toBe(client.metadata);
   });
 
   it("provides the complete transcript to the model", async () => {

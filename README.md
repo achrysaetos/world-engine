@@ -60,6 +60,16 @@ the world and the adaptive player, but each role receives a separate prompt.
 Use 20 turns for rapid correctness feedback and 50 turns for the MVP product
 gate. Reserve 150 turns for optional post-MVP durability experiments.
 
+If a long evaluation fails after persisting partial progress, resume that exact
+run with the same world, horizon, and objective:
+
+```bash
+npm run eval:long -- \
+  --resume RUN_ID \
+  --turns 20 \
+  --objective "Discover what is inside Vault Nine and decide whom to trust."
+```
+
 ## Rate and report
 
 ```bash

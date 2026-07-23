@@ -39,6 +39,57 @@ describe("BaselineService", () => {
     expect((await store.load("run-fixed")).turns).toEqual(updated.turns);
   });
 
+  it("persists optional player model metadata with the referee outcome", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
+    const store = new FileRunStore(directory);
+    const service = new BaselineService(
+      new ScriptedModelClient(["Mara nods."]),
+      store,
+      () => "run-fixed",
+    );
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+    const started = await service.start(seed);
+    const playerModel = {
+      provider: "test-player",
+      model: "adaptive-player",
+      latencyMs: 17,
+      inputTokens: 23,
+      outputTokens: 8,
+      responseId: "player-response-1",
+    };
+
+    const updated = await service.play(
+      started.id,
+      seed,
+      "I greet Mara.",
+      playerModel,
+    );
+
+    expect(updated.turns[0]?.playerModel).toEqual(playerModel);
+    expect((await store.load(started.id)).turns[0]?.playerModel).toEqual(
+      playerModel,
+    );
+  });
+
+  it("allows human turns to omit player model metadata", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
+    const store = new FileRunStore(directory);
+    const service = new BaselineService(
+      new ScriptedModelClient(["Mara nods."]),
+      store,
+      () => "run-fixed",
+    );
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+    const started = await service.start(seed);
+
+    const updated = await service.play(started.id, seed, "I greet Mara.");
+
+    expect(updated.turns[0]).not.toHaveProperty("playerModel");
+    expect((await store.load(started.id)).turns[0]).not.toHaveProperty(
+      "playerModel",
+    );
+  });
+
   it("rejects a seed other than the run seed", async () => {
     const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
     const store = new FileRunStore(directory);

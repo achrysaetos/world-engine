@@ -21,12 +21,14 @@ const seed = await loadWorldSeed(
 );
 const client = OpenAIModelClient.fromEnv();
 const store = new FileRunStore(".world-engine/runs");
+const resumeRunId = stringArg(args, "resume");
 const result = await runLongEvaluation({
   service: new BaselineService(client, store),
   policy: new ModelPlayerPolicy(client),
   seed,
   turns,
   objective,
+  ...(resumeRunId ? { resumeRunId } : {}),
 });
 
 console.log(`Completed run ${result.id} with ${result.turns.length} turns.`);

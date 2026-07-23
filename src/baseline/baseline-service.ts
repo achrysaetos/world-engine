@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { WorldSeed } from "../domain/world-seed.js";
-import type { ModelClient } from "../model/model-client.js";
+import type { ModelClient, ModelMetadata } from "../model/model-client.js";
 import { FileRunStore } from "./file-run-store.js";
 import { generateBaselineTurn } from "./generate-baseline-turn.js";
 import type { BaselineRun, RunEvaluationContext } from "./types.js";
@@ -41,6 +41,7 @@ export class BaselineService {
     runId: string,
     seed: WorldSeed,
     playerInput: string,
+    playerModel?: ModelMetadata,
   ): Promise<BaselineRun> {
     const run = await this.resume(runId, seed);
 
@@ -58,6 +59,7 @@ export class BaselineService {
         {
           index: run.turns.length + 1,
           ...generated,
+          ...(playerModel ? { playerModel } : {}),
         },
       ],
     };

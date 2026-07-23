@@ -9,6 +9,7 @@ export type LongEvaluationConfig = {
   seed: WorldSeed;
   turns: number;
   objective: string;
+  resumeRunId?: string;
 };
 
 export async function runLongEvaluation(
@@ -18,18 +19,35 @@ export async function runLongEvaluation(
     throw new Error("Long evaluation turns must be a positive integer");
   }
 
-  let run = await config.service.start(config.seed, {
-    objective: config.objective,
-    horizon: config.turns,
-  });
-  for (let index = 0; index < config.turns; index += 1) {
+  let run = config.resumeRunId
+    ? await config.service.resume(config.resumeRunId, config.seed)
+    : await config.service.start(config.seed, {
+        objective: config.objective,
+        horizon: config.turns,
+      });
+  if (
+    !run.evaluation ||
+    run.evaluation.objective !== config.objective ||
+    run.evaluation.horizon !== config.turns
+  ) {
+    throw new Error(
+      `Run ${run.id} does not match requested evaluation objective and horizon`,
+    );
+  }
+
+  while (run.turns.length < config.turns) {
     const action = await config.policy.nextAction({
       seed: config.seed,
       opening: run.opening,
       turns: run.turns,
       objective: config.objective,
     });
-    run = await config.service.play(run.id, config.seed, action);
+    run = await config.service.play(
+      run.id,
+      config.seed,
+      action.text,
+      action.metadata,
+    );
   }
 
   return config.service.complete(run.id);
