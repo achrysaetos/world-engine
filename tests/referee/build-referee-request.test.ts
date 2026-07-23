@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { buildRefereeRequest } from "../../src/referee/build-referee-request.js";
+import { compileRefereeContext } from "../../src/referee/compile-referee-context.js";
+import { refereeTurnResponseFormat } from "../../src/referee/schemas.js";
+import { loadWorldSeed } from "../../src/worlds/load-world-seed.js";
+
+describe("buildRefereeRequest", () => {
+  it("sends one evidence-packet user message with the strict referee schema", async () => {
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+    const context = compileRefereeContext({
+      seed,
+      state: {
+        worldId: "world-1",
+        branchId: "branch-1",
+        turns: [],
+        entities: [],
+        claims: [],
+        obligations: [],
+        events: [],
+        eventLinks: [],
+        outcomes: [],
+      },
+      recentArtifacts: [],
+    });
+    const request = buildRefereeRequest(context, "I open the sealed vault.");
+
+    expect(request.messages).toHaveLength(1);
+    expect(request.messages[0]).toEqual({
+      role: "user",
+      content: JSON.stringify({
+        evidencePacket: context.packet,
+        playerInput: "I open the sealed vault.",
+      }),
+    });
+    expect(request.responseFormat).toBe(refereeTurnResponseFormat);
+    expect(request.instructions).toContain("attempted intent is not an outcome");
+    expect(request.instructions).toContain("fiction-first covenant");
+    expect(request.instructions).toContain("cited claims");
+    expect(request.instructions).toContain("beliefs unless corroborated");
+    expect(request.instructions).toContain("rejected rather than overwritten");
+    expect(request.instructions).toContain("future-constraining details");
+    expect(request.instructions).toContain("incidental color");
+    expect(request.instructions).toContain("sole stable player-character entity");
+    expect(request.instructions).toContain("exactly one draft player entity");
+    expect(request.instructions).toContain("existing IDs and local draft keys exactly as provided");
+    expect(request.instructions).toContain("authoritative outcome");
+  });
+});
