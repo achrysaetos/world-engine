@@ -22,8 +22,13 @@ export type ResponsesGateway = {
     model: string;
     instructions: string;
     input: ModelMessage[];
-    text?: {
-      format: JsonSchemaResponseFormat;
+    reasoning: {
+      effort: "low";
+    };
+    max_output_tokens: number;
+    text: {
+      verbosity: "low";
+      format?: JsonSchemaResponseFormat;
     };
   }): Promise<ResponsesResult>;
 };
@@ -65,9 +70,12 @@ export class OpenAIModelClient implements ModelClient {
       model: this.model,
       instructions: request.instructions,
       input: request.messages,
-      ...(request.responseFormat
-        ? { text: { format: request.responseFormat } }
-        : {}),
+      reasoning: { effort: "low" },
+      max_output_tokens: 2_500,
+      text: {
+        verbosity: "low",
+        ...(request.responseFormat ? { format: request.responseFormat } : {}),
+      },
     });
 
     if (response.status !== "completed") {

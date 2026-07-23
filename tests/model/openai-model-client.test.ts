@@ -32,7 +32,10 @@ describe("OpenAIModelClient", () => {
       model: "test-model",
       instructions: "Run the world.",
       input: [{ role: "user", content: "Open the door." }],
+      reasoning: { effort: "low" },
+      max_output_tokens: 2_500,
       text: {
+        verbosity: "low",
         format: {
           type: "json_schema",
           name: "world_turn",
@@ -57,7 +60,7 @@ describe("OpenAIModelClient", () => {
     });
   });
 
-  it("preserves the request body when no response format is provided", async () => {
+  it("adds latency controls when no response format is provided", async () => {
     const create = vi.fn().mockResolvedValue({
       id: "resp_123",
       status: "completed",
@@ -74,6 +77,9 @@ describe("OpenAIModelClient", () => {
       model: "test-model",
       instructions: "Run the world.",
       input: [{ role: "user", content: "Open the door." }],
+      reasoning: { effort: "low" },
+      max_output_tokens: 2_500,
+      text: { verbosity: "low" },
     });
   });
 

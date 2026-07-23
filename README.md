@@ -54,7 +54,9 @@ model call, with at most one bounded repair when the initial response fails
 validation.
 
 Model transport calls fail closed before 15 seconds and the OpenAI SDK does
-not retry them; the bounded structured repair remains application-managed.
+not retry them. Requests use low reasoning effort, low text verbosity, and a
+2,500-token output cap; the bounded structured repair remains
+application-managed.
 
 ## Inspect the compact ledger
 
