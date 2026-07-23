@@ -689,7 +689,31 @@ describe("RefereeTurnService", () => {
     });
     expect(result.committed.artifact?.validationResults).toContainEqual(
       expect.objectContaining({
+        tier: "hard_structural",
         code: "proposal_schema_invalid",
+        status: "repaired",
+      }),
+    );
+  });
+
+  it("stores a repaired JSON parse failure as hard structural", async () => {
+    const fixture = createFixture();
+    const repaired = firstTurnProposal();
+    const model = new RecordingScriptedModelClient([
+      "{\"narration\":",
+      serialize(repaired),
+    ]);
+
+    const result = await play(
+      fixture,
+      model,
+      "I enter the archive.",
+    );
+
+    expect(result.committed.artifact?.validationResults).toContainEqual(
+      expect.objectContaining({
+        tier: "hard_structural",
+        code: "invalid_json",
         status: "repaired",
       }),
     );
@@ -732,6 +756,13 @@ describe("RefereeTurnService", () => {
       repairCount: 1,
       acceptedResponse: repaired,
     });
+    expect(result.committed.artifact?.validationResults).toContainEqual(
+      expect.objectContaining({
+        tier: "semantic_review",
+        code: "narration_resolution_mismatch",
+        status: "repaired",
+      }),
+    );
   });
 
   it("rejects a narration repair that changes protected state and commits nothing", async () => {

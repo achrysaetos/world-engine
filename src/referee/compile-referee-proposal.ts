@@ -522,27 +522,90 @@ const validateConfirmedClaimCompatibility = (
   input: CompileRefereeProposalInput,
   draft: AcceptedTurnDraft,
 ): ValidationIssue[] => {
-  const visibleConfirmed = input.visibleRecords.claims.filter(
-    (claim) => claim.scope === "world" && claim.status === "confirmed",
-  );
+  const finalTransitions = new Map<string, {
+    status: ClaimDraft["status"];
+    index: number;
+  }>();
+  draft.claimTransitions.forEach((transition, index) => {
+    const key = transition.claim.source === "existing"
+      ? `existing:${transition.claim.id}`
+      : `draft:${transition.claim.key}`;
+    finalTransitions.set(key, { status: transition.status, index });
+  });
+  const structuredClaim = (
+    identity: string,
+    subjectEntityIds: string[],
+    relationKey: string | undefined,
+    object: unknown,
+    path: Array<string | number>,
+  ) => ({
+    identity,
+    subjectEntityIds,
+    relationKey,
+    object,
+    path,
+  });
+  const unchangedConfirmed = input.visibleRecords.claims
+    .filter((claim) =>
+      claim.scope === "world"
+      && claim.status === "confirmed"
+      && (finalTransitions.get(`existing:${claim.id}`)?.status ?? claim.status)
+        === "confirmed")
+    .map((claim) => structuredClaim(
+      `existing:${claim.id}`,
+      claim.subjectEntityIds,
+      claim.relationKey,
+      claim.object,
+      [],
+    ));
+  const newlyConfirmed = [
+    ...input.visibleRecords.claims
+      .filter((claim) =>
+        claim.scope === "world"
+        && claim.status !== "confirmed"
+        && finalTransitions.get(`existing:${claim.id}`)?.status === "confirmed")
+      .map((claim) => structuredClaim(
+        `existing:${claim.id}`,
+        claim.subjectEntityIds,
+        claim.relationKey,
+        claim.object,
+        [
+          "mutations",
+          "claimTransitions",
+          finalTransitions.get(`existing:${claim.id}`)!.index,
+        ],
+      )),
+    ...draft.claims.flatMap((claim, index) =>
+      claim.scope === "world"
+        && (finalTransitions.get(`draft:${claim.key}`)?.status ?? claim.status)
+          === "confirmed"
+        ? [structuredClaim(
+            `draft:${claim.key}`,
+            resolvedSubjects(claim, draft),
+            claim.relationKey,
+            claim.object,
+            ["mutations", "claims", index],
+          )]
+        : []),
+  ];
   const issues: ValidationIssue[] = [];
-  draft.claims.forEach((claim, index) => {
-    if (claim.scope !== "world" || claim.status !== "confirmed") return;
-    const subject = resolvedSubjects(claim, draft);
-    const conflict = visibleConfirmed.find((visibleClaim) =>
-      canonicalString([...visibleClaim.subjectEntityIds].sort())
-        === canonicalString(subject)
-      && visibleClaim.relationKey === claim.relationKey
-      && canonicalString(visibleClaim.object) !== canonicalString(claim.object)
+  for (const claim of newlyConfirmed) {
+    const conflict = unchangedConfirmed.find((confirmedClaim) =>
+      confirmedClaim.identity !== claim.identity
+      && canonicalString([...confirmedClaim.subjectEntityIds].sort())
+        === canonicalString([...claim.subjectEntityIds].sort())
+      && confirmedClaim.relationKey === claim.relationKey
+      && canonicalString(confirmedClaim.object) !== canonicalString(claim.object)
     );
     if (conflict) {
       issues.push(issue(
         "confirmed_claim_conflict",
         "A confirmed claim conflicts with visible structured canon.",
-        ["mutations", "claims", index],
+        claim.path,
       ));
     }
-  });
+    unchangedConfirmed.push(claim);
+  }
   return issues;
 };
 

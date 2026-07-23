@@ -116,6 +116,28 @@ const visibleClaim = (): ClaimRecord => ({
   sourceEventId: "event-origin",
 });
 
+const draftDoorClaim = (
+  key: string,
+  object: string,
+  status: "provisional" | "confirmed" | "disputed" = "confirmed",
+): RefereeTurnProposal["mutations"]["claims"][number] => ({
+  key,
+  scope: "world",
+  holderEntity: null,
+  subjectEntities: [{ source: "existing", id: "entity-archive" }],
+  relationKey: "door_state",
+  object,
+  text: `The archive door is ${object}.`,
+  stance: "accepts",
+  confidence: status === "confirmed" ? "certain" : "suspected",
+  status,
+  visibility: "player_known",
+  sourceEvent: { source: "draft", key: "arrival" },
+  learnedByEvent: null,
+  disclosedByEvent: null,
+  validUntilEvent: null,
+});
+
 const visibleObligation = (): ObligationRecord => ({
   id: "obligation-watch",
   worldId: "world-1",
@@ -665,6 +687,108 @@ describe("compileRefereeProposal", () => {
     }));
     expect(result.status).toBe("invalid");
     expect(issueCodes(result)).toContain("confirmed_claim_conflict");
+  });
+
+  it("allows a confirmed claim replacement when the old claim is invalidated", () => {
+    const proposal = laterTurnProposal();
+    proposal.mutations.claims = [draftDoorClaim("door-open", "open")];
+    proposal.mutations.claimTransitions = [{
+      claim: { source: "existing", id: "claim-door-locked" },
+      status: "invalidated",
+      causedByEvent: { source: "draft", key: "arrival" },
+    }];
+
+    const result = compileRefereeProposal(compileInput(proposal, {
+      entities: [visiblePlayer(), visibleLocation()],
+      claims: [visibleClaim()],
+      obligations: [visibleObligation()],
+      events: [visibleEvent()],
+    }));
+
+    expect(result.status).toBe("accepted");
+  });
+
+  it("rejects incompatible confirmed claims introduced in the same turn", () => {
+    const proposal = laterTurnProposal();
+    proposal.mutations.claims = [
+      draftDoorClaim("door-open", "open"),
+      draftDoorClaim("door-sealed", "sealed"),
+    ];
+
+    const result = compileRefereeProposal(compileInput(proposal, {
+      entities: [visiblePlayer(), visibleLocation()],
+      claims: [],
+      obligations: [visibleObligation()],
+      events: [visibleEvent()],
+    }));
+
+    expect(result.status).toBe("invalid");
+    expect(issueCodes(result)).toContain("confirmed_claim_conflict");
+  });
+
+  it("rejects an existing provisional claim newly confirmed against canon", () => {
+    const proposal = laterTurnProposal();
+    proposal.mutations.claimTransitions = [{
+      claim: { source: "existing", id: "claim-door-open" },
+      status: "confirmed",
+      causedByEvent: { source: "draft", key: "arrival" },
+    }];
+    const provisional = {
+      ...visibleClaim(),
+      id: "claim-door-open",
+      object: "open",
+      text: "The archive door is open.",
+      confidence: "suspected" as const,
+      status: "provisional" as const,
+    };
+
+    const result = compileRefereeProposal(compileInput(proposal, {
+      entities: [visiblePlayer(), visibleLocation()],
+      claims: [visibleClaim(), provisional],
+      obligations: [visibleObligation()],
+      events: [visibleEvent()],
+    }));
+
+    expect(result.status).toBe("invalid");
+    expect(issueCodes(result)).toContain("confirmed_claim_conflict");
+  });
+
+  it("does not treat a draft claim transitioned away from confirmed as canon", () => {
+    const proposal = laterTurnProposal();
+    proposal.mutations.claims = [draftDoorClaim("door-open", "open")];
+    proposal.mutations.claimTransitions = [{
+      claim: { source: "draft", key: "door-open" },
+      status: "invalidated",
+      causedByEvent: { source: "draft", key: "arrival" },
+    }];
+
+    const result = compileRefereeProposal(compileInput(proposal, {
+      entities: [visiblePlayer(), visibleLocation()],
+      claims: [visibleClaim()],
+      obligations: [visibleObligation()],
+      events: [visibleEvent()],
+    }));
+
+    expect(result.status).toBe("accepted");
+  });
+
+  it("allows unrelated turns when unchanged visible canon already conflicts", () => {
+    const proposal = laterTurnProposal();
+    const conflictingLegacyClaim = {
+      ...visibleClaim(),
+      id: "claim-door-open",
+      object: "open",
+      text: "The archive door is open.",
+    };
+
+    const result = compileRefereeProposal(compileInput(proposal, {
+      entities: [visiblePlayer(), visibleLocation()],
+      claims: [visibleClaim(), conflictingLegacyClaim],
+      obligations: [visibleObligation()],
+      events: [visibleEvent()],
+    }));
+
+    expect(result.status).toBe("accepted");
   });
 
   it("warns above 12 operations and rejects more than 64", () => {

@@ -1169,11 +1169,17 @@ export class SqliteWorldLedger {
     const requestedPlayerLineages = new Set<string>();
     for (const entity of draft.entities) {
       if (entity.role !== "player_character") continue;
-      requestedPlayerLineages.add(
-        entity.lineage.source === "new"
-          ? `draft:${entity.key}`
-          : visibility.entities.get(entity.lineage.entityId)!.lineageId,
-      );
+      if (entity.lineage.source === "new") {
+        requestedPlayerLineages.add(`draft:${entity.key}`);
+        continue;
+      }
+      const visibleEntity = visibility.entities.get(entity.lineage.entityId);
+      if (!visibleEntity) {
+        throw new Error(
+          `Reference ${entity.lineage.entityId} is not a visible entity for lineage overlay`,
+        );
+      }
+      requestedPlayerLineages.add(visibleEntity.lineageId);
     }
     if (requestedPlayerLineages.size > 1) {
       throw new Error(

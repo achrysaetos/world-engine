@@ -172,10 +172,18 @@ const buildRepairRequest = (
   ],
 });
 
+const repairedIssueTiers: Record<string, ValidationResult["tier"]> = {
+  narration_resolution_mismatch: "semantic_review",
+  narration_events_mismatch: "semantic_review",
+  implication_target_invalid: "semantic_review",
+  player_character_invalid: "semantic_review",
+  obstructing_claim_required: "semantic_review",
+};
+
 const repairedValidationResults = (
   issues: ValidationIssue[],
 ): ValidationResult[] => issues.map((validationIssue) => ({
-  tier: "hard_structural",
+  tier: repairedIssueTiers[validationIssue.code] ?? "hard_structural",
   code: validationIssue.code,
   status: "repaired",
   message: validationIssue.message,

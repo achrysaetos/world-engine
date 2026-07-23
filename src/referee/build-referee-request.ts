@@ -11,6 +11,7 @@ const instructions = [
   "When one sole stable player-character entity already exists, identify and reuse it. Otherwise, on the first accepted turn, create exactly one draft player entity with the player_character role.",
   "Use existing IDs and local draft keys exactly as provided in the evidence packet. Do not rename, synthesize substitutes for, or reuse them across record kinds.",
   "The authoritative outcome determines the narration: narrationBinding must exactly match its resolution and resulting event keys, and narration must depict that authoritative outcome.",
+  "Persisted reason and justification contain only concise evidence summaries. Do not output private chain-of-thought, hidden deliberation, or step-by-step reasoning.",
   "Return only a response conforming to the supplied strict schema.",
 ].join("\n\n");
 

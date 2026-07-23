@@ -766,6 +766,36 @@ describe("SqliteWorldLedger.commitAcceptedTurn", () => {
     ledger.close();
   });
 
+  it("rejects a missing role overlay before allocating permanent IDs", () => {
+    const path = createDatabasePath();
+    const { ledger, generatedIdCount } = createLedger(path);
+    const created = createWorld(ledger);
+    const draft = createDraft(created.world.id, created.rootBranch.id);
+    draft.entities[0]!.lineage = {
+      source: "existing",
+      entityId: "missing-entity",
+    };
+    draft.entities[0]!.role = "player_character";
+    const allocatedBeforeAttempt = generatedIdCount();
+    let thrown: unknown;
+
+    try {
+      ledger.commitAcceptedTurn(draft);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).not.toBeInstanceOf(TypeError);
+    expect((thrown as Error).message).toBe(
+      "Reference missing-entity is not a visible entity for lineage overlay",
+    );
+    expect(generatedIdCount()).toBe(allocatedBeforeAttempt);
+    expect(tableCounts(path).turns).toBe(0);
+
+    ledger.close();
+  });
+
   it("enforces one visible player lineage and preserves its role on overlays", () => {
     const path = createDatabasePath();
     const { ledger } = createLedger(path);

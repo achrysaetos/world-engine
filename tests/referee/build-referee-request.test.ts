@@ -44,5 +44,11 @@ describe("buildRefereeRequest", () => {
     expect(request.instructions).toContain("exactly one draft player entity");
     expect(request.instructions).toContain("existing IDs and local draft keys exactly as provided");
     expect(request.instructions).toContain("authoritative outcome");
+    expect(request.instructions).toContain(
+      "reason and justification contain only concise evidence summaries",
+    );
+    expect(request.instructions).toContain("private chain-of-thought");
+    expect(request.instructions).toContain("hidden deliberation");
+    expect(request.instructions).toContain("step-by-step reasoning");
   });
 });
