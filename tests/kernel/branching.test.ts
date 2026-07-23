@@ -473,6 +473,71 @@ describe("copy-on-write branches", () => {
     ledger.close();
   });
 
+  it("orders inherited and child-local event-link causes by effective event history", () => {
+    const { ledger } = createLedger();
+    const created = createWorld(ledger);
+    const { first } = commitRootHistory(ledger, created);
+    const child = ledger.forkBranch({
+      worldId: created.world.id,
+      sourceBranchId: created.rootBranch.id,
+      throughTurnId: first.turn.id,
+      name: "ordered-links",
+    });
+    const draft = emptyDraft(
+      created.world.id,
+      child.id,
+      null,
+      "I compare two causes.",
+    );
+    draft.events = [{
+      key: "child-cause",
+      summary: "A child-local cause occurs.",
+      participantEntities: [],
+    }, {
+      key: "explained",
+      summary: "A later child event is explained.",
+      participantEntities: [],
+    }];
+    draft.eventLinks = [{
+      fromEvent: { source: "draft", key: "explained" },
+      toEvent: { source: "draft", key: "child-cause" },
+      type: "enabled_by",
+    }, {
+      fromEvent: { source: "draft", key: "explained" },
+      toEvent: { source: "existing", id: first.events[0]!.id },
+      type: "enabled_by",
+    }];
+    draft.outcome.resultingEvents = [{
+      source: "draft",
+      key: "explained",
+    }];
+    const childTurn = ledger.commitAcceptedTurn(draft);
+    const expectedLinks = [{
+      fromEventId: childTurn.keyMaps.events.explained!,
+      toEventId: first.events[0]!.id,
+      type: "enabled_by" as const,
+    }, {
+      fromEventId: childTurn.keyMaps.events.explained!,
+      toEventId: childTurn.keyMaps.events["child-cause"]!,
+      type: "enabled_by" as const,
+    }];
+
+    const firstReconstruction = ledger.reconstruct({
+      worldId: created.world.id,
+      branchId: child.id,
+    });
+    const secondReconstruction = ledger.reconstruct({
+      worldId: created.world.id,
+      branchId: child.id,
+    });
+
+    expect(firstReconstruction.eventLinks).toEqual(expectedLinks);
+    expect(secondReconstruction.eventLinks).toEqual(expectedLinks);
+    expect(secondReconstruction).toEqual(firstReconstruction);
+
+    ledger.close();
+  });
+
   it("forks through inherited effective turns and rejects non-visible cutoffs", () => {
     const { ledger } = createLedger();
     const created = createWorld(ledger);

@@ -60,6 +60,9 @@ const putImmutable = <T>(
   if (!existing) records.set(id, record);
 };
 
+const compareStrings = (left: string, right: string): number =>
+  left < right ? -1 : left > right ? 1 : 0;
+
 const obligationStatuses = (
   obligation: ObligationRecord,
 ): ReadonlySet<string> => {
@@ -305,6 +308,16 @@ export const replayAcceptedTurns = (
       cause: error,
     });
   }
+
+  const eventPositions = new Map(
+    [...events.keys()].map((eventId, index) => [eventId, index]),
+  );
+  eventLinks.sort((left, right) =>
+    eventPositions.get(left.fromEventId)! - eventPositions.get(right.fromEventId)!
+    || eventPositions.get(left.toEventId)! - eventPositions.get(right.toEventId)!
+    || compareStrings(left.type, right.type)
+    || compareStrings(left.fromEventId, right.fromEventId)
+    || compareStrings(left.toEventId, right.toEventId));
 
   return reconstructedStateSchema.parse({
     worldId,
