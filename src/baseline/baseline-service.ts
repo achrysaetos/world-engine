@@ -83,6 +83,9 @@ export class BaselineService {
 
   async complete(runId: string): Promise<BaselineRun> {
     const run = await this.store.load(runId);
+    if (run.status !== "active") {
+      throw new Error(`Run ${runId} is ${run.status} and cannot be completed`);
+    }
     if (run.evaluation && run.turns.length !== run.evaluation.horizon) {
       throw new Error(
         `Run ${runId} has ${run.turns.length} of ${run.evaluation.horizon} evaluation turns`,

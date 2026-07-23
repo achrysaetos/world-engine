@@ -160,4 +160,28 @@ describe("BaselineService", () => {
     );
     expect((await store.load(started.id)).status).toBe("active");
   });
+
+  it("does not complete an already completed run or change its stored timestamp", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
+    const store = new FileRunStore(directory);
+    const timestamps = [
+      new Date("2026-07-23T01:00:00.000Z"),
+      new Date("2026-07-23T01:01:00.000Z"),
+      new Date("2026-07-23T01:02:00.000Z"),
+    ];
+    const service = new BaselineService(
+      new ScriptedModelClient([]),
+      store,
+      () => "run-fixed",
+      () => timestamps.shift() ?? new Date("2026-07-23T01:03:00.000Z"),
+    );
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+    const started = await service.start(seed);
+    const completed = await service.complete(started.id);
+
+    await expect(service.complete(started.id)).rejects.toThrow(
+      "Run run-fixed is completed and cannot be completed",
+    );
+    expect(await store.load(started.id)).toEqual(completed);
+  });
 });
