@@ -47,11 +47,13 @@ type AcceptedTurnDraft = {
 Rules for draft references:
 
 - Every draft key is unique within its record kind.
+- A draft entity declares its lineage as either `{ source: "new" }` or `{ source: "existing", entityId }`. The service allocates a lineage ID for `new`; `existing` must name an entity visible in the target branch's effective history and reuses that entity's lineage ID. Callers never supply raw lineage IDs.
 - A draft entity points to the draft event that introduces its branch-local row.
 - Event participants, locations, claims, and obligations may reference visible existing entities or entities declared in the same draft.
 - A causal link's explained event (`from`) is declared in the current draft. Its cause (`to`) is either a visible earlier event or an event earlier in the same draft array.
 - Outcome evidence may reference visible claims or claims in the current draft. Resulting events are declared in the current draft.
 - Transitions may target visible existing records or records declared in the current draft.
+- Every transition's causal event reference must resolve to a visible earlier event or an event declared in the current draft.
 - Existing references must occur in the target branch's effective history; sibling and descendant references are rejected.
 - The service supplies `worldId`, `branchId`, `turnId`, permanent IDs, and commit timestamps. Drafts cannot override them.
 
@@ -65,6 +67,7 @@ type AcceptedOperation =
       kind: "transition_claim";
       claimId: string;
       status: ClaimStatus;
+      causedByEventId: string;
       validUntilEventId?: string;
     }
   | { kind: "put_obligation"; obligation: ObligationRecord }
@@ -72,10 +75,12 @@ type AcceptedOperation =
       kind: "transition_obligation";
       obligationId: string;
       status: ObligationStatus;
+      causedByEventId: string;
     };
 ```
 
 Events, event links, and outcomes are immutable first-class records associated with the accepted turn, so they are loaded with the turn during replay rather than duplicated as state operations.
+Every transition names the visible event that caused the status change. A transition may cite an earlier visible event or an event in the current draft; a claim's `validUntilEventId`, when present, must equal that causal event.
 
 Branch ordering is deterministic:
 
@@ -108,7 +113,8 @@ Cover:
 5. duplicate local keys;
 6. blank IDs, text, and player input;
 7. malformed causal link and outcome references;
-8. an unknown field rejected by strict object schemas.
+8. an unknown field rejected by strict object schemas;
+9. a claim or obligation transition without a causal event.
 
 Use fixed test values such as `world-1`, `branch-1`, `event-opened`, and `claim-unlocked`; do not generate UUIDs in schema tests.
 
@@ -133,6 +139,16 @@ Define:
 - `AcceptedOperation`, `CommittedTurn`, `ReconstructedState`, and `BranchInspection`.
 
 Keep the compact shapes aligned with section 9.1 of the approved design. Use `unknown` only for `ClaimRecord.object`; every other polymorphic payload must be discriminated and typed.
+
+`EntityDraft` does not expose `lineageId`. It uses:
+
+```ts
+type EntityLineageDraft =
+  | { source: "new" }
+  | { source: "existing"; entityId: string };
+```
+
+The resolved `EntityRecord` always contains the permanent lineage ID.
 
 `BranchRecord` uses:
 
@@ -200,7 +216,8 @@ Use a fresh temporary directory for file-backed cases and `:memory:` for normal 
 2. reopening the same database is idempotent;
 3. a database with `PRAGMA user_version = 2` is rejected as newer than supported;
 4. foreign-key enforcement rejects a deliberately dangling row inserted through a test-only raw database setup;
-5. `close()` releases the file so it can be reopened.
+5. `close()` releases the file so it can be reopened;
+6. read-only opening rejects a missing or uninitialized database without creating or migrating it.
 
 **Step 2: Run the focused test and confirm RED**
 
@@ -255,17 +272,20 @@ Required columns:
 - `branches`: `id`, world ID, nullable parent branch ID, nullable fork turn ID, name, created timestamp.
 - `turns`: `id`, world ID, branch ID, branch-local ordinal, player input, committed timestamp, `accepted_operations_json`; unique `(branch_id, ordinal)`.
 - `entities`, `claims`, `obligations`: the approved compact fields with JSON stored as validated text.
-- `events`, `event_links`, `outcomes`: the approved first-class causal fields. Add a branch-turn-local `ordinal` to events so replay order is deterministic.
-- `snapshots`: branch ID, as-of turn ID, payload JSON, created timestamp; no production read or write path yet.
+- `events`, `outcomes`: the approved first-class causal fields. Add a branch-turn-local `ordinal` to events so replay order is deterministic.
+- `event_links`: only `from_event_id`, `to_event_id`, and typed relationship. Both endpoints are foreign keys; world, branch, and accepted-turn provenance are derived and validated through the explained `from` event. A link therefore traces to the turn that owns that explained event without duplicating branch columns.
+- `snapshots`: world ID, branch ID, as-of turn ID, payload JSON, created timestamp; no production read or write path yet.
 
 Add indexes for:
 
-- `(world_id, branch_id)` on every branch-scoped record table;
+- `(world_id, branch_id)` on every table that physically stores branch-scoped records: `turns`, `entities`, `claims`, `events`, `outcomes`, `obligations`, and `snapshots`;
 - `turns(branch_id, ordinal)`;
 - `entities(lineage_id)`;
 - `events(turn_id)`;
 - `event_links(to_event_id)`;
-- `obligations(branch_id, kind, status)`.
+- `obligations(branch_id, kind)`.
+
+The `status` stored on a claim or obligation row is its creation status. Later branch-safe transitions live in immutable turn operations, and all effective-state consumers must use reconstruction. Do not expose a raw status-query API or treat the compact tables as current-state projections.
 
 Apply the migration in:
 
@@ -277,6 +297,14 @@ BEGIN IMMEDIATE
 ```
 
 Roll back on any failure. Reject `user_version > 1`. Do not add a migration framework.
+
+Support two explicit open modes:
+
+```ts
+type LedgerOpenMode = "read-write" | "read-only";
+```
+
+`read-write` is the default and performs bootstrap. `read-only` opens an existing file with `DatabaseSync`'s read-only option, skips WAL, busy-timeout, and every migration/write statement, verifies `user_version === 1`, and fails if the database is absent or uninitialized. `PRAGMA foreign_keys = ON` may still be set for the read-only connection because it changes connection behavior rather than stored state.
 
 **Step 5: Run the focused test and confirm GREEN**
 
@@ -408,9 +436,11 @@ Assert:
 5. the next turn gets ordinal 2;
 6. a stale `expectedHeadTurnId` is rejected;
 7. a missing/sibling existing reference is rejected;
-8. duplicate and dangling references commit nothing;
-9. a causal link to a later same-turn event is rejected;
-10. an injected failure on the final event-link insert rolls back the turn and every earlier insert.
+8. an entity overlay cannot reuse a raw, unknown, sibling, or descendant lineage; it must cite a visible entity row;
+9. duplicate and dangling references commit nothing;
+10. a transition without a visible causal event is rejected;
+11. a causal link to a later same-turn event is rejected;
+12. an injected failure on the final event-link insert rolls back the turn and every earlier insert.
 
 Use a narrow test-only failure hook in `LedgerOptions`:
 
@@ -440,7 +470,7 @@ In `resolve-accepted-turn.ts`:
 2. load the branch and its effective visible IDs;
 3. verify `worldId`, branch world, and the expected head;
 4. validate all existing references against that branch's effective history;
-5. allocate permanent IDs for turn, outcome, and every draft-keyed record;
+5. allocate permanent IDs for turn, outcome, every draft-keyed record, and every new entity lineage;
 6. resolve local/existing references;
 7. produce permanent first-class records and accepted operations;
 8. parse the resolved payload through stored-record schemas before SQL.
@@ -506,6 +536,7 @@ Assert:
 - no clock, ID generator, model, or snapshot is consulted;
 - the latest entity row wins by `lineageId`;
 - claim and obligation transitions reproduce their effective statuses;
+- every transition preserves the ID of the visible event that caused it;
 - events, links, outcomes, and turns remain ordered and immutable;
 - `throughTurnId` excludes all later operations and records;
 - an unknown or non-visible cutoff turn is rejected;
@@ -592,13 +623,14 @@ Cover:
 3. child reconstruction is root prefix then child history;
 4. root reconstruction remains unchanged;
 5. a sibling never sees child records;
-6. a child entity overlay with Mara's `lineageId` changes only the child's effective Mara;
-7. a parent transition after the fork does not affect the child;
-8. a fork through an effective inherited turn works;
-9. a fork through a sibling, descendant, other-world, or unknown turn is rejected;
-10. `forkBeforeTurn` undoes root turn 2 by forking through root turn 1;
-11. undoing the first effective turn creates a child with no fork turn and an empty inherited history;
-12. branch lineage is returned root-to-leaf.
+6. a child entity overlay identified through Mara's visible entity row changes only the child's effective Mara;
+7. a sibling, descendant, or unknown entity cannot supply lineage to an overlay;
+8. a parent transition after the fork does not affect the child;
+9. a fork through an effective inherited turn works;
+10. a fork through a sibling, descendant, other-world, or unknown turn is rejected;
+11. `forkBeforeTurn` undoes root turn 2 by forking through root turn 1;
+12. undoing the first effective turn creates a child with no fork turn and an empty inherited history;
+13. branch lineage is returned root-to-leaf.
 
 **Step 2: Run the focused test and confirm RED**
 
@@ -692,6 +724,7 @@ Given a preparation event, a later outcome event, and an `enabled_by` link, asse
 - world and root-to-leaf branch lineage;
 - the optional inclusive cutoff;
 - ordered accepted turns and their operation provenance;
+- transition operations paired with their causal events;
 - effective entities, claims, and obligations;
 - outcomes and resulting events;
 - each typed causal link with its explained event and earlier cause resolved;
@@ -699,7 +732,7 @@ Given a preparation event, a later outcome event, and an `enabled_by` link, asse
 
 Also assert an impossible stored causal direction fails inspection instead of being silently displayed.
 
-For the CLI, extract a testable `runInspectKernel(argv, stdout)` function. Test required `--world` and `--branch`, optional `--db` and `--through`, JSON output, unknown arguments, and ledger closure in a `finally` block.
+For the CLI, extract a testable `runInspectKernel(argv, stdout)` function. Test required `--world` and `--branch`, optional `--db` and `--through`, JSON output, unknown arguments, and ledger closure in a `finally` block. Verify that the CLI opens the ledger read-only: it must reject a missing database without creating it, and inspecting an existing database must leave its contents unchanged.
 
 **Step 2: Run the focused tests and confirm RED**
 
@@ -731,7 +764,7 @@ Add:
 "kernel:inspect": "tsx src/cli/inspect-kernel.ts"
 ```
 
-The CLI prints stable, two-space-indented JSON and a final newline. It performs no writes and never loads API keys or a model.
+The CLI prints stable, two-space-indented JSON and a final newline. It opens the database in `read-only` mode, performs no writes or migrations, and never loads API keys or a model.
 
 **Step 5: Run focused tests and confirm GREEN**
 
