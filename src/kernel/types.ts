@@ -59,6 +59,13 @@ export type WorldRecord = {
   createdAt: string;
 };
 
+export type CreateWorldInput = {
+  seedId: string;
+  seedVersion: number;
+  title: string;
+  rootBranchName: string;
+};
+
 export type BranchRecord = {
   id: string;
   worldId: string;
@@ -66,6 +73,11 @@ export type BranchRecord = {
   parentBranchId?: string | undefined;
   forkedFromTurnId?: string | undefined;
   createdAt: string;
+};
+
+export type CreatedWorld = {
+  world: WorldRecord;
+  rootBranch: BranchRecord;
 };
 
 export type AcceptedTurnRecord = {

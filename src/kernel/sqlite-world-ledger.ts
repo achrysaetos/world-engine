@@ -1,10 +1,41 @@
 import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import {
+  branchRecordSchema,
+  createWorldInputSchema,
+  worldRecordSchema,
+} from "./schemas.js";
+import type {
+  BranchRecord,
+  CreateWorldInput,
+  CreatedWorld,
+  WorldRecord,
+} from "./types.js";
 
 export type LedgerOpenMode = "read-write" | "read-only";
 
 export type SqliteWorldLedgerOptions = {
   mode?: LedgerOpenMode | undefined;
+  now?: (() => string) | undefined;
+  generateId?: (() => string) | undefined;
+};
+
+type WorldRow = {
+  id: string;
+  seed_id: string;
+  seed_version: number;
+  title: string;
+  created_at: string;
+};
+
+type BranchRow = {
+  id: string;
+  world_id: string;
+  parent_branch_id: string | null;
+  forked_from_turn_id: string | null;
+  name: string;
+  created_at: string;
 };
 
 const schemaSql = `
@@ -149,9 +180,13 @@ const schemaSql = `
 
 export class SqliteWorldLedger {
   private readonly database: DatabaseSync;
+  private readonly now: () => string;
+  private readonly generateId: () => string;
 
   constructor(path: string, options: SqliteWorldLedgerOptions = {}) {
     const mode = options.mode ?? "read-write";
+    this.now = options.now ?? (() => new Date().toISOString());
+    this.generateId = options.generateId ?? randomUUID;
 
     if (mode === "read-only") {
       if (path === ":memory:" || !existsSync(path)) {
@@ -198,6 +233,64 @@ export class SqliteWorldLedger {
     return this.readSchemaVersion(this.database);
   }
 
+  createWorld(input: CreateWorldInput): CreatedWorld {
+    const validatedInput = createWorldInputSchema.parse(input);
+    const createdAt = this.now();
+    const world = worldRecordSchema.parse({
+      id: this.generateId(),
+      seedId: validatedInput.seedId,
+      seedVersion: validatedInput.seedVersion,
+      title: validatedInput.title,
+      createdAt,
+    });
+    const rootBranch = branchRecordSchema.parse({
+      id: this.generateId(),
+      worldId: world.id,
+      name: validatedInput.rootBranchName,
+      createdAt,
+    });
+
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      this.database.prepare(
+        `INSERT INTO worlds (id, seed_id, seed_version, title, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(world.id, world.seedId, world.seedVersion, world.title, world.createdAt);
+      this.database.prepare(
+        `INSERT INTO branches (
+          id, world_id, parent_branch_id, forked_from_turn_id, name, created_at
+        ) VALUES (?, ?, NULL, NULL, ?, ?)`,
+      ).run(rootBranch.id, rootBranch.worldId, rootBranch.name, rootBranch.createdAt);
+      this.database.exec("COMMIT");
+    } catch (error) {
+      try {
+        this.database.exec("ROLLBACK");
+      } catch {
+        // The transaction may already have been rolled back by SQLite.
+      }
+      throw error;
+    }
+
+    return { world, rootBranch };
+  }
+
+  getWorld(worldId: string): WorldRecord | undefined {
+    const row = this.database.prepare(
+      "SELECT id, seed_id, seed_version, title, created_at FROM worlds WHERE id = ?",
+    ).get(worldId) as WorldRow | undefined;
+
+    return row ? this.parseWorld(row) : undefined;
+  }
+
+  getBranch(branchId: string): BranchRecord | undefined {
+    const row = this.database.prepare(
+      `SELECT id, world_id, parent_branch_id, forked_from_turn_id, name, created_at
+       FROM branches WHERE id = ?`,
+    ).get(branchId) as BranchRow | undefined;
+
+    return row ? this.parseBranch(row) : undefined;
+  }
+
   private bootstrap(database: DatabaseSync): void {
     database.exec("BEGIN IMMEDIATE");
     try {
@@ -224,5 +317,26 @@ export class SqliteWorldLedger {
   private readSchemaVersion(database: DatabaseSync): number {
     const row = database.prepare("PRAGMA user_version").get() as { user_version: number };
     return row.user_version;
+  }
+
+  private parseWorld(row: WorldRow): WorldRecord {
+    return worldRecordSchema.parse({
+      id: row.id,
+      seedId: row.seed_id,
+      seedVersion: row.seed_version,
+      title: row.title,
+      createdAt: row.created_at,
+    });
+  }
+
+  private parseBranch(row: BranchRow): BranchRecord {
+    return branchRecordSchema.parse({
+      id: row.id,
+      worldId: row.world_id,
+      ...(row.parent_branch_id ? { parentBranchId: row.parent_branch_id } : {}),
+      ...(row.forked_from_turn_id ? { forkedFromTurnId: row.forked_from_turn_id } : {}),
+      name: row.name,
+      createdAt: row.created_at,
+    });
   }
 }

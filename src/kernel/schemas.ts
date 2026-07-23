@@ -7,6 +7,8 @@ import type {
   BranchRecord,
   ClaimRecord,
   CommittedTurn,
+  CreateWorldInput,
+  CreatedWorld,
   EntityRecord,
   EventLinkRecord,
   EventRecord,
@@ -84,6 +86,18 @@ export const branchRecordSchema: z.ZodType<BranchRecord> = z.object({
   parentBranchId: idSchema.optional(),
   forkedFromTurnId: idSchema.optional(),
   createdAt: nonBlankString,
+}).strict();
+
+export const createWorldInputSchema: z.ZodType<CreateWorldInput> = z.object({
+  seedId: idSchema,
+  seedVersion: z.number().int().min(1),
+  title: nonBlankString,
+  rootBranchName: nonBlankString,
+}).strict();
+
+export const createdWorldSchema: z.ZodType<CreatedWorld> = z.object({
+  world: worldRecordSchema,
+  rootBranch: branchRecordSchema,
 }).strict();
 
 export const acceptedTurnRecordSchema: z.ZodType<AcceptedTurnRecord> = z.object({
