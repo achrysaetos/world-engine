@@ -455,6 +455,62 @@ describe("root accepted-turn reconstruction", () => {
     reconstructionLedger.close();
   });
 
+  it("names the owning turn for schema-valid semantic replay corruption", () => {
+    const fixture = createFixture();
+    const {
+      path,
+      ledger,
+      created,
+      second,
+    } = fixture;
+    ledger.close();
+
+    const database = new DatabaseSync(path);
+    database.prepare(
+      "UPDATE turns SET accepted_operations_json = ? WHERE id = ?",
+    ).run(
+      JSON.stringify([
+        ...second.turn.acceptedOperations,
+        {
+          kind: "transition_claim",
+          claimId: "missing-claim",
+          status: "confirmed",
+          causedByEventId: second.events[0]!.id,
+          validUntilEventId: second.events[0]!.id,
+        },
+      ]),
+      second.turn.id,
+    );
+    database.close();
+
+    const reconstructionLedger = new SqliteWorldLedger(path);
+    let replayError: unknown;
+    try {
+      reconstructionLedger.reconstruct({
+        worldId: created.world.id,
+        branchId: created.rootBranch.id,
+      });
+    } catch (error) {
+      replayError = error;
+    }
+
+    expect(replayError).toBeInstanceOf(Error);
+    expect((replayError as Error).message).toMatch(
+      new RegExp(`corrupt stored turn ${second.turn.id}`, "i"),
+    );
+    expect((replayError as Error).message).toMatch(
+      /missing-claim.*visible claim/i,
+    );
+    expect((replayError as Error & { cause?: unknown }).cause).toBeInstanceOf(
+      Error,
+    );
+    expect(
+      ((replayError as Error & { cause: Error }).cause).message,
+    ).toMatch(/missing-claim.*visible claim/i);
+
+    reconstructionLedger.close();
+  });
+
   it("validates first-class record JSON with the owning turn ID", () => {
     const fixture = createFixture();
     const {
