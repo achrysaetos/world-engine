@@ -24,4 +24,26 @@ describe("ScriptedModelClient", () => {
       client.complete({ instructions: "x", messages: [] }),
     ).rejects.toThrow("No scripted model response remains");
   });
+
+  it("accepts structured requests without changing queued JSON text", async () => {
+    const client = new ScriptedModelClient(['{"narration":"The door opens."}']);
+
+    const response = await client.complete({
+      instructions: "Run the world.",
+      messages: [{ role: "user", content: "Open the door." }],
+      responseFormat: {
+        type: "json_schema",
+        name: "world_turn",
+        schema: {
+          type: "object",
+          properties: { narration: { type: "string" } },
+          required: ["narration"],
+          additionalProperties: false,
+        },
+        strict: true,
+      },
+    });
+
+    expect(response.text).toBe('{"narration":"The door opens."}');
+  });
 });

@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import type {
+  JsonSchemaResponseFormat,
   ModelClient,
   ModelMessage,
   ModelRequest,
@@ -8,6 +9,7 @@ import type {
 
 type ResponsesResult = {
   id: string;
+  status?: string;
   output_text: string;
   usage?: {
     input_tokens: number;
@@ -20,6 +22,9 @@ export type ResponsesGateway = {
     model: string;
     instructions: string;
     input: ModelMessage[];
+    text?: {
+      format: JsonSchemaResponseFormat;
+    };
   }): Promise<ResponsesResult>;
 };
 
@@ -53,7 +58,15 @@ export class OpenAIModelClient implements ModelClient {
       model: this.model,
       instructions: request.instructions,
       input: request.messages,
+      ...(request.responseFormat
+        ? { text: { format: request.responseFormat } }
+        : {}),
     });
+
+    if (response.status !== "completed") {
+      throw new Error("OpenAI response did not complete");
+    }
+
     const text = response.output_text.trim();
 
     if (!text) {

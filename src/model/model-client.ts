@@ -3,9 +3,18 @@ export type ModelMessage = {
   content: string;
 };
 
+export type JsonSchemaResponseFormat = {
+  type: "json_schema";
+  name: string;
+  description?: string;
+  schema: Record<string, unknown>;
+  strict: true;
+};
+
 export type ModelRequest = {
   instructions: string;
   messages: ModelMessage[];
+  responseFormat?: JsonSchemaResponseFormat;
 };
 
 export type ModelMetadata = {
