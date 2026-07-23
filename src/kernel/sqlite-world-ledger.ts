@@ -5,6 +5,7 @@ import {
   acceptedTurnRecordSchema,
   acceptedTurnDraftSchema,
   branchRecordSchema,
+  committedTurnSchema,
   createWorldInputSchema,
   eventLinkRecordSchema,
   eventRecordSchema,
@@ -12,6 +13,8 @@ import {
   forkBranchInputSchema,
   outcomeRecordSchema,
   reconstructedStateSchema,
+  turnArtifactDraftSchema,
+  turnArtifactRecordSchema,
   worldRecordSchema,
 } from "./schemas.js";
 import {
@@ -31,10 +34,13 @@ import type {
   CreateWorldInput,
   CreatedWorld,
   EntityKind,
+  EntityRole,
   ForkBeforeTurnInput,
   ForkBranchInput,
   ObligationRecord,
   ReconstructedState,
+  TurnArtifactDraft,
+  TurnArtifactRecord,
   WorldRecord,
 } from "./types.js";
 
@@ -52,7 +58,8 @@ export type SqliteWorldLedgerOptions = {
       | "claims"
       | "obligations"
       | "outcome"
-      | "links",
+      | "links"
+      | "artifacts",
   ) => void) | undefined;
 };
 
@@ -124,10 +131,52 @@ type EventLinkRow = {
   type: string;
 };
 
+type TurnArtifactRow = {
+  turn_id: string;
+  narration: string;
+  implication_dispositions_json: string;
+  context_selection_json: string;
+  validation_results_json: string;
+  model_attempts_json: string;
+  prompt_version: number;
+  repair_count: number;
+  accepted_response_json: string;
+};
+
 type VisibleObligationRow = {
   id: string;
   kind: ObligationRecord["kind"];
 };
+
+type CommitVisibleEntity = {
+  id: string;
+  lineageId: string;
+  type: EntityKind;
+  role?: EntityRole | undefined;
+};
+
+type CommitVisibility = Omit<AcceptedTurnVisibility, "entities"> & {
+  entities: Map<string, CommitVisibleEntity>;
+};
+
+const turnArtifactsSchemaSql = `
+  CREATE TABLE turn_artifacts (
+    turn_id TEXT PRIMARY KEY NOT NULL REFERENCES turns(id),
+    narration TEXT NOT NULL,
+    implication_dispositions_json TEXT NOT NULL
+      CHECK (json_valid(implication_dispositions_json)),
+    context_selection_json TEXT NOT NULL
+      CHECK (json_valid(context_selection_json)),
+    validation_results_json TEXT NOT NULL
+      CHECK (json_valid(validation_results_json)),
+    model_attempts_json TEXT NOT NULL
+      CHECK (json_valid(model_attempts_json)),
+    prompt_version INTEGER NOT NULL,
+    repair_count INTEGER NOT NULL CHECK (repair_count IN (0, 1)),
+    accepted_response_json TEXT NOT NULL
+      CHECK (json_valid(accepted_response_json))
+  ) STRICT;
+`;
 
 const schemaSql = `
   CREATE TABLE worlds (
@@ -158,12 +207,15 @@ const schemaSql = `
     UNIQUE (branch_id, ordinal)
   ) STRICT;
 
+  ${turnArtifactsSchemaSql}
+
   CREATE TABLE entities (
     id TEXT PRIMARY KEY,
     lineage_id TEXT NOT NULL,
     world_id TEXT NOT NULL REFERENCES worlds(id),
     branch_id TEXT NOT NULL REFERENCES branches(id),
     type TEXT NOT NULL,
+    role TEXT CHECK (role IS NULL OR role = 'player_character'),
     canonical_name TEXT,
     aliases_json TEXT NOT NULL CHECK (json_valid(aliases_json)),
     status TEXT NOT NULL,
@@ -290,7 +342,7 @@ export class SqliteWorldLedger {
       const database = new DatabaseSync(path, { readOnly: true });
       try {
         database.exec("PRAGMA foreign_keys = ON");
-        this.requireSchemaVersion(database, 1);
+        this.requireSchemaVersion(database, 2);
       } catch (error) {
         database.close();
         throw error;
@@ -306,11 +358,13 @@ export class SqliteWorldLedger {
       database.exec("PRAGMA busy_timeout = 5000");
 
       const version = this.readSchemaVersion(database);
-      if (version > 1) {
+      if (version > 2) {
         throw new Error(`Database schema version ${version} is newer than supported`);
       }
       if (version === 0) {
         this.bootstrap(database);
+      } else if (version === 1) {
+        this.migrateVersionOne(database);
       }
     } catch (error) {
       database.close();
@@ -473,16 +527,35 @@ export class SqliteWorldLedger {
     });
   }
 
-  commitAcceptedTurn(input: AcceptedTurnDraft): CommittedTurn {
+  commitAcceptedTurn(
+    input: AcceptedTurnDraft,
+    artifactInput?: TurnArtifactDraft,
+  ): CommittedTurn {
     const draft = acceptedTurnDraftSchema.parse(input);
-    const resolved = resolveAcceptedTurn(
-      draft,
-      this.loadAcceptedTurnVisibility(draft.branchId),
+    const artifactDraft = artifactInput === undefined
+      ? undefined
+      : turnArtifactDraftSchema.parse(artifactInput);
+    const visibility = this.loadAcceptedTurnVisibility(draft.branchId);
+    if (artifactDraft) {
+      this.validateArtifactReferences(draft, artifactDraft, visibility);
+    }
+    const preparedDraft = this.prepareEntityRoles(draft, visibility);
+    const baseResolved = resolveAcceptedTurn(
+      preparedDraft,
+      visibility,
       {
         generateId: this.generateId,
         now: this.now,
       },
     );
+    const roleResolved = this.applyEntityRoles(baseResolved, preparedDraft);
+    const artifact = artifactDraft
+      ? this.resolveTurnArtifact(artifactDraft, roleResolved)
+      : undefined;
+    const resolved = committedTurnSchema.parse({
+      ...roleResolved,
+      ...(artifact ? { artifact } : {}),
+    });
 
     this.database.exec("BEGIN IMMEDIATE");
     try {
@@ -533,10 +606,10 @@ export class SqliteWorldLedger {
       this.beforeWriteStage("entities");
       const insertEntity = this.database.prepare(
         `INSERT INTO entities (
-          id, lineage_id, world_id, branch_id, type, canonical_name,
-          aliases_json, status, description, introduced_by_event_id,
-          valid_until_event_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, lineage_id, world_id, branch_id, type, role,
+          canonical_name, aliases_json, status, description,
+          introduced_by_event_id, valid_until_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const entity of resolved.entities) {
         insertEntity.run(
@@ -545,6 +618,7 @@ export class SqliteWorldLedger {
           entity.worldId,
           entity.branchId,
           entity.type,
+          entity.role ?? null,
           entity.canonicalName ?? null,
           JSON.stringify(entity.aliases),
           entity.status,
@@ -648,6 +722,28 @@ export class SqliteWorldLedger {
         insertLink.run(link.fromEventId, link.toEventId, link.type);
       }
 
+      if (resolved.artifact) {
+        this.beforeWriteStage("artifacts");
+        this.database.prepare(
+          `INSERT INTO turn_artifacts (
+            turn_id, narration, implication_dispositions_json,
+            context_selection_json, validation_results_json,
+            model_attempts_json, prompt_version, repair_count,
+            accepted_response_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          resolved.artifact.turnId,
+          resolved.artifact.narration,
+          JSON.stringify(resolved.artifact.implicationDispositions),
+          JSON.stringify(resolved.artifact.contextSelection),
+          JSON.stringify(resolved.artifact.validationResults),
+          JSON.stringify(resolved.artifact.modelAttempts),
+          resolved.artifact.promptVersion,
+          resolved.artifact.repairCount,
+          JSON.stringify(resolved.artifact.acceptedResponse),
+        );
+      }
+
       this.database.exec("COMMIT");
     } catch (error) {
       try {
@@ -659,6 +755,40 @@ export class SqliteWorldLedger {
     }
 
     return resolved;
+  }
+
+  getTurnArtifact(turnId: string): TurnArtifactRecord | undefined {
+    const row = this.database.prepare(
+      `SELECT
+        turn_id, narration, implication_dispositions_json,
+        context_selection_json, validation_results_json,
+        model_attempts_json, prompt_version, repair_count,
+        accepted_response_json
+       FROM turn_artifacts
+       WHERE turn_id = ?`,
+    ).get(turnId) as TurnArtifactRow | undefined;
+    if (!row) return undefined;
+
+    try {
+      return turnArtifactRecordSchema.parse({
+        turnId: row.turn_id,
+        narration: row.narration,
+        implicationDispositions: JSON.parse(
+          row.implication_dispositions_json,
+        ),
+        contextSelection: JSON.parse(row.context_selection_json),
+        validationResults: JSON.parse(row.validation_results_json),
+        modelAttempts: JSON.parse(row.model_attempts_json),
+        promptVersion: row.prompt_version,
+        repairCount: row.repair_count,
+        acceptedResponse: JSON.parse(row.accepted_response_json),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Corrupt stored turn artifact ${turnId}: ${message}`, {
+        cause: error,
+      });
+    }
   }
 
   reconstruct(input: {
@@ -739,7 +869,28 @@ export class SqliteWorldLedger {
     database.exec("BEGIN IMMEDIATE");
     try {
       database.exec(schemaSql);
-      database.exec("PRAGMA user_version = 1");
+      database.exec("PRAGMA user_version = 2");
+      database.exec("COMMIT");
+    } catch (error) {
+      try {
+        database.exec("ROLLBACK");
+      } catch {
+        // The transaction may already have been rolled back by SQLite.
+      }
+      throw error;
+    }
+  }
+
+  private migrateVersionOne(database: DatabaseSync): void {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      database.exec(`
+        ALTER TABLE entities
+          ADD COLUMN role TEXT
+          CHECK (role IS NULL OR role = 'player_character');
+        ${turnArtifactsSchemaSql}
+        PRAGMA user_version = 2;
+      `);
       database.exec("COMMIT");
     } catch (error) {
       try {
@@ -854,7 +1005,7 @@ export class SqliteWorldLedger {
     };
   }
 
-  private loadAcceptedTurnVisibility(branchId: string): AcceptedTurnVisibility {
+  private loadAcceptedTurnVisibility(branchId: string): CommitVisibility {
     const branch = this.getBranch(branchId);
     const head = this.readHeadTurn(branchId);
     const effectiveTurns = branch
@@ -868,11 +1019,7 @@ export class SqliteWorldLedger {
         branchId: branch.id,
       });
     }
-    const entities = new Map<string, {
-      id: string;
-      lineageId: string;
-      type: EntityKind;
-    }>();
+    const entities = new Map<string, CommitVisibleEntity>();
     const claims = new Set<string>();
     const obligations = new Map<string, VisibleObligationRow>();
     const events = new Set<string>();
@@ -885,6 +1032,9 @@ export class SqliteWorldLedger {
               id: operation.entity.id,
               lineageId: operation.entity.lineageId,
               type: operation.entity.type,
+              ...(operation.entity.role
+                ? { role: operation.entity.role }
+                : {}),
             });
             break;
           case "put_claim":
@@ -912,6 +1062,203 @@ export class SqliteWorldLedger {
       obligations,
       events,
     };
+  }
+
+  private validateArtifactReferences(
+    draft: AcceptedTurnDraft,
+    artifact: TurnArtifactDraft,
+    visibility: CommitVisibility,
+  ): void {
+    const claimKeys = new Set(draft.claims.map(({ key }) => key));
+    const entityKeys = new Set(draft.entities.map(({ key }) => key));
+    const validateReference = (
+      reference: { source: "draft"; key: string } | {
+        source: "existing";
+        id: string;
+      },
+      draftKeys: Set<string>,
+      visibleIds: { has(id: string): boolean },
+      kind: "claim" | "entity",
+    ) => {
+      if (reference.source === "draft") {
+        if (!draftKeys.has(reference.key)) {
+          throw new Error(
+            `Artifact ${kind} reference ${reference.key} is not declared by the accepted turn draft`,
+          );
+        }
+      } else if (!visibleIds.has(reference.id)) {
+        throw new Error(
+          `Artifact ${kind} reference ${reference.id} is not visible on the target branch`,
+        );
+      }
+    };
+
+    for (const disposition of artifact.implicationDispositions) {
+      if (disposition.claim) {
+        validateReference(
+          disposition.claim,
+          claimKeys,
+          visibility.claims,
+          "claim",
+        );
+      }
+      if (disposition.entity) {
+        validateReference(
+          disposition.entity,
+          entityKeys,
+          visibility.entities,
+          "entity",
+        );
+      }
+      for (const evidenceClaim of disposition.evidenceClaims) {
+        validateReference(
+          evidenceClaim,
+          claimKeys,
+          visibility.claims,
+          "claim",
+        );
+      }
+    }
+  }
+
+  private prepareEntityRoles(
+    draft: AcceptedTurnDraft,
+    visibility: CommitVisibility,
+  ): AcceptedTurnDraft {
+    const visiblePlayerLineages = new Set(
+      [...visibility.entities.values()]
+        .filter(({ role }) => role === "player_character")
+        .map(({ lineageId }) => lineageId),
+    );
+    if (visiblePlayerLineages.size > 1) {
+      throw new Error(
+        "Effective branch history contains more than one player-character lineage",
+      );
+    }
+    const visiblePlayerLineage = visiblePlayerLineages.values().next()
+      .value as string | undefined;
+    const requestedPlayerLineages = new Set<string>();
+    for (const entity of draft.entities) {
+      if (entity.role !== "player_character") continue;
+      requestedPlayerLineages.add(
+        entity.lineage.source === "new"
+          ? `draft:${entity.key}`
+          : visibility.entities.get(entity.lineage.entityId)!.lineageId,
+      );
+    }
+    if (requestedPlayerLineages.size > 1) {
+      throw new Error(
+        "An accepted turn cannot assign the player role to multiple lineages",
+      );
+    }
+    const requestedPlayerLineage = requestedPlayerLineages.values().next()
+      .value as string | undefined;
+    if (
+      visiblePlayerLineage
+      && requestedPlayerLineage
+      && requestedPlayerLineage !== visiblePlayerLineage
+    ) {
+      throw new Error(
+        "A different player lineage is already visible on the target branch",
+      );
+    }
+
+    return acceptedTurnDraftSchema.parse({
+      ...draft,
+      entities: draft.entities.map((entity) => {
+        if (
+          entity.lineage.source === "existing"
+          && visibility.entities.get(entity.lineage.entityId)?.lineageId
+            === visiblePlayerLineage
+        ) {
+          return { ...entity, role: "player_character" };
+        }
+        return entity;
+      }),
+    });
+  }
+
+  private applyEntityRoles(
+    resolved: CommittedTurn,
+    draft: AcceptedTurnDraft,
+  ): CommittedTurn {
+    const roleByEntityId = new Map<string, EntityRole>();
+    for (const entity of draft.entities) {
+      if (entity.role) {
+        roleByEntityId.set(
+          resolved.keyMaps.entities[entity.key]!,
+          entity.role,
+        );
+      }
+    }
+    if (roleByEntityId.size === 0) return resolved;
+
+    const addRole = <T extends { id: string }>(entity: T): T =>
+      roleByEntityId.has(entity.id)
+        ? { ...entity, role: roleByEntityId.get(entity.id)! }
+        : entity;
+    return committedTurnSchema.parse({
+      ...resolved,
+      entities: resolved.entities.map(addRole),
+      turn: {
+        ...resolved.turn,
+        acceptedOperations: resolved.turn.acceptedOperations.map((operation) =>
+          operation.kind === "put_entity"
+            ? { ...operation, entity: addRole(operation.entity) }
+            : operation),
+      },
+    });
+  }
+
+  private resolveTurnArtifact(
+    draft: TurnArtifactDraft,
+    committed: CommittedTurn,
+  ): TurnArtifactRecord {
+    const resolveReference = (
+      reference: { source: "draft"; key: string } | {
+        source: "existing";
+        id: string;
+      },
+      keyMap: Record<string, string>,
+    ) => reference.source === "existing"
+      ? reference.id
+      : keyMap[reference.key]!;
+
+    return turnArtifactRecordSchema.parse({
+      turnId: committed.turn.id,
+      narration: draft.narration,
+      implicationDispositions: draft.implicationDispositions.map(
+        (disposition) => ({
+          text: disposition.text,
+          disposition: disposition.disposition,
+          reason: disposition.reason,
+          ...(disposition.claim
+            ? {
+                claimId: resolveReference(
+                  disposition.claim,
+                  committed.keyMaps.claims,
+                ),
+              }
+            : {}),
+          ...(disposition.entity
+            ? {
+                entityId: resolveReference(
+                  disposition.entity,
+                  committed.keyMaps.entities,
+                ),
+              }
+            : {}),
+          evidenceClaimIds: disposition.evidenceClaims.map((reference) =>
+            resolveReference(reference, committed.keyMaps.claims)),
+        }),
+      ),
+      contextSelection: draft.contextSelection,
+      validationResults: draft.validationResults,
+      modelAttempts: draft.modelAttempts,
+      promptVersion: draft.promptVersion,
+      repairCount: draft.repairCount,
+      acceptedResponse: draft.acceptedResponse,
+    });
   }
 
   private loadStoredAcceptedTurn(row: AcceptedTurnRow): StoredAcceptedTurn {

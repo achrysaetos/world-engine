@@ -1,3 +1,5 @@
+import type { ModelMetadata } from "../model/model-client.js";
+
 export type EntityKind =
   | "character"
   | "location"
@@ -7,6 +9,7 @@ export type EntityKind =
   | "phenomenon";
 
 export type EntityStatus = "stub" | "materialized" | "inactive";
+export type EntityRole = "player_character";
 export type ClaimScope = "world" | "belief";
 export type ClaimStance = "accepts" | "rejects" | "uncertain";
 export type ClaimConfidence = "hearsay" | "suspected" | "likely" | "certain";
@@ -110,6 +113,7 @@ export type EntityRecord = {
   worldId: string;
   branchId: string;
   type: EntityKind;
+  role?: EntityRole | undefined;
   canonicalName?: string | undefined;
   aliases: string[];
   status: EntityStatus;
@@ -229,6 +233,7 @@ export type EntityDraft = {
   key: string;
   lineage: EntityLineageDraft;
   type: EntityKind;
+  role?: EntityRole | undefined;
   canonicalName?: string | undefined;
   aliases: string[];
   status: EntityStatus;
@@ -361,6 +366,79 @@ export type AcceptedTurnDraft = {
   obligationTransitions: ObligationTransitionDraft[];
 };
 
+export type ImplicationDispositionKind =
+  | "ephemeral_color"
+  | "provisional_world_claim"
+  | "confirmed_world_claim"
+  | "character_belief"
+  | "disputed_claim"
+  | "stub_entity"
+  | "rejected_assertion";
+
+export type ImplicationDispositionDraft = {
+  text: string;
+  disposition: ImplicationDispositionKind;
+  reason: string;
+  claim?: ClaimReference | undefined;
+  entity?: EntityReference | undefined;
+  evidenceClaims: ClaimReference[];
+};
+
+export type ImplicationDispositionRecord = {
+  text: string;
+  disposition: ImplicationDispositionKind;
+  reason: string;
+  claimId?: string | undefined;
+  entityId?: string | undefined;
+  evidenceClaimIds: string[];
+};
+
+export type ContextSelection = {
+  strategy: "full_compact_state_m3";
+  included: Array<{
+    kind:
+      | "seed"
+      | "turn"
+      | "entity"
+      | "claim"
+      | "obligation"
+      | "event"
+      | "event_link"
+      | "outcome"
+      | "narration";
+    id: string;
+    reason: string;
+  }>;
+  omitted: [];
+  estimatedInputTokens: number;
+};
+
+export type ValidationResult = {
+  tier: "hard_structural" | "semantic_review" | "quality_diagnostic";
+  code: string;
+  status: "passed" | "repaired" | "warning";
+  message: string;
+};
+
+export type TurnArtifactDraft = {
+  narration: string;
+  implicationDispositions: ImplicationDispositionDraft[];
+  contextSelection: ContextSelection;
+  validationResults: ValidationResult[];
+  modelAttempts: ModelMetadata[];
+  promptVersion: 1;
+  repairCount: 0 | 1;
+  acceptedResponse: JsonValue;
+};
+
+export type TurnArtifactRecord = Omit<
+  TurnArtifactDraft,
+  "implicationDispositions"
+> & {
+  turnId: string;
+  implicationDispositions: ImplicationDispositionRecord[];
+};
+
 export type AcceptedOperation =
   | { kind: "put_entity"; entity: EntityRecord }
   | { kind: "put_claim"; claim: ClaimRecord }
@@ -387,6 +465,7 @@ export type CommittedTurn = {
   entities: EntityRecord[];
   claims: ClaimRecord[];
   obligations: ObligationRecord[];
+  artifact?: TurnArtifactRecord | undefined;
   keyMaps: {
     events: Record<string, string>;
     entities: Record<string, string>;

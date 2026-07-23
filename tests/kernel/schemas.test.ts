@@ -3,7 +3,10 @@ import {
   acceptedOperationSchema,
   acceptedTurnDraftSchema,
   acceptedTurnRecordSchema,
+  entityRecordSchema,
   eventLinkRecordSchema,
+  turnArtifactDraftSchema,
+  turnArtifactRecordSchema,
 } from "../../src/kernel/schemas.js";
 import type {
   ClaimTransitionDraft,
@@ -85,6 +88,46 @@ const validDraft = (): DraftFixture => ({
   },
   claimTransitions: [],
   obligationTransitions: [],
+});
+
+const validArtifactDraft = () => ({
+  narration: "The compartment opens, revealing a brass key.",
+  implicationDispositions: [{
+    text: "The compartment contains a brass key.",
+    disposition: "stub_entity",
+    reason: "The action established a new object without further history.",
+    entity: { source: "draft", key: "brass-key" },
+    evidenceClaims: [{ source: "existing", id: "claim-archive-map" }],
+  }],
+  contextSelection: {
+    strategy: "full_compact_state_m3",
+    included: [{
+      kind: "claim",
+      id: "claim-archive-map",
+      reason: "It establishes the compartment's location.",
+    }],
+    omitted: [],
+    estimatedInputTokens: 1200,
+  },
+  validationResults: [{
+    tier: "hard_structural",
+    code: "accepted_turn_valid",
+    status: "passed",
+    message: "The accepted turn satisfies the kernel contract.",
+  }],
+  modelAttempts: [{
+    provider: "openai",
+    model: "gpt-5",
+    latencyMs: 125,
+    inputTokens: 800,
+    outputTokens: 240,
+    responseId: "response-1",
+  }],
+  promptVersion: 1,
+  repairCount: 0,
+  acceptedResponse: {
+    narration: "The compartment opens, revealing a brass key.",
+  },
 });
 
 describe("acceptedTurnDraftSchema", () => {
@@ -501,5 +544,128 @@ describe("acceptedTurnDraftSchema", () => {
       kind: "event_created",
       event: {},
     }).success).toBe(false);
+  });
+
+  it("accepts only the optional player_character entity role", () => {
+    const draft = validDraft();
+    draft.entities[0] = {
+      ...draft.entities[0],
+      role: "player_character",
+    };
+    expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(true);
+
+    const entity = {
+      id: "entity-1",
+      lineageId: "lineage-1",
+      worldId: "world-1",
+      branchId: "branch-1",
+      type: "character",
+      role: "player_character",
+      aliases: [],
+      status: "materialized",
+      introducedByEventId: "event-1",
+    };
+    expect(entityRecordSchema.safeParse(entity).success).toBe(true);
+    expect(acceptedOperationSchema.safeParse({
+      kind: "put_entity",
+      entity,
+    }).success).toBe(true);
+
+    expect(acceptedTurnDraftSchema.safeParse({
+      ...draft,
+      entities: [{ ...draft.entities[0], role: "non_player_character" }],
+    }).success).toBe(false);
+    expect(entityRecordSchema.safeParse({
+      ...entity,
+      role: "non_player_character",
+    }).success).toBe(false);
+  });
+});
+
+describe("turnArtifactDraftSchema", () => {
+  it("accepts strict model-resolved artifact drafts and persisted records", () => {
+    const draft = validArtifactDraft();
+    expect(turnArtifactDraftSchema.parse(draft)).toEqual(draft);
+    expect(turnArtifactRecordSchema.parse({
+      turnId: "turn-1",
+      ...draft,
+      implicationDispositions: [{
+        text: "The compartment contains a brass key.",
+        disposition: "stub_entity",
+        reason: "The action established a new object without further history.",
+        entityId: "entity-brass-key",
+        evidenceClaimIds: ["claim-archive-map"],
+      }],
+    })).toMatchObject({
+      turnId: "turn-1",
+      implicationDispositions: [{
+        entityId: "entity-brass-key",
+        evidenceClaimIds: ["claim-archive-map"],
+      }],
+    });
+  });
+
+  it("rejects invalid literals, blank narration, and non-JSON responses", () => {
+    const draft = validArtifactDraft();
+    const invalid = [
+      { ...draft, narration: "  " },
+      { ...draft, promptVersion: 2 },
+      { ...draft, repairCount: 2 },
+      {
+        ...draft,
+        contextSelection: {
+          ...draft.contextSelection,
+          omitted: ["claim-omitted"],
+        },
+      },
+      { ...draft, acceptedResponse: undefined },
+      {
+        ...draft,
+        modelAttempts: [{ ...draft.modelAttempts[0], latencyMs: -1 }],
+      },
+    ];
+
+    invalid.forEach((artifact) => {
+      expect(turnArtifactDraftSchema.safeParse(artifact).success).toBe(false);
+    });
+  });
+
+  it("rejects unknown fields throughout the artifact contract", () => {
+    const draft = validArtifactDraft();
+    const invalid = [
+      { ...draft, unknown: true },
+      {
+        ...draft,
+        implicationDispositions: [{
+          ...draft.implicationDispositions[0],
+          unknown: true,
+        }],
+      },
+      {
+        ...draft,
+        contextSelection: {
+          ...draft.contextSelection,
+          unknown: true,
+        },
+      },
+      {
+        ...draft,
+        validationResults: [{
+          ...draft.validationResults[0],
+          unknown: true,
+        }],
+      },
+      {
+        ...draft,
+        modelAttempts: [{
+          ...draft.modelAttempts[0],
+          unknown: true,
+        }],
+      },
+    ];
+
+    invalid.forEach((artifact) => {
+      expect(turnArtifactDraftSchema.safeParse(artifact).success).toBe(false);
+    });
   });
 });

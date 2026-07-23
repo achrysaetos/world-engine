@@ -17,9 +17,12 @@ import type {
   ObligationRecord,
   OutcomeRecord,
   ReconstructedState,
+  TurnArtifactDraft,
+  TurnArtifactRecord,
   TransitionOperation,
   WorldRecord,
 } from "./types.js";
+import type { ModelMetadata } from "../model/model-client.js";
 
 const nonBlankString = z.string().trim().min(1);
 const idSchema = nonBlankString;
@@ -123,6 +126,7 @@ export const entityRecordSchema: z.ZodType<EntityRecord> = z.object({
   worldId: idSchema,
   branchId: idSchema,
   type: entityKindSchema,
+  role: z.literal("player_character").optional(),
   canonicalName: nonBlankString.optional(),
   aliases: z.array(nonBlankString),
   status: entityStatusSchema,
@@ -258,6 +262,7 @@ const entityDraftSchema = z.object({
   key: localKeySchema,
   lineage: entityLineageDraftSchema,
   type: entityKindSchema,
+  role: z.literal("player_character").optional(),
   canonicalName: nonBlankString.optional(),
   aliases: z.array(nonBlankString),
   status: entityStatusSchema,
@@ -564,6 +569,114 @@ export const acceptedTurnRecordSchema: z.ZodType<AcceptedTurnRecord> = z.object(
   acceptedOperations: z.array(acceptedOperationSchema),
 }).strict();
 
+const implicationDispositionKindSchema = z.enum([
+  "ephemeral_color",
+  "provisional_world_claim",
+  "confirmed_world_claim",
+  "character_belief",
+  "disputed_claim",
+  "stub_entity",
+  "rejected_assertion",
+]);
+
+export const implicationDispositionDraftSchema = z.object({
+  text: nonBlankString,
+  disposition: implicationDispositionKindSchema,
+  reason: nonBlankString,
+  claim: draftReferenceSchema.optional(),
+  entity: draftReferenceSchema.optional(),
+  evidenceClaims: z.array(draftReferenceSchema),
+}).strict();
+
+export const implicationDispositionRecordSchema = z.object({
+  text: nonBlankString,
+  disposition: implicationDispositionKindSchema,
+  reason: nonBlankString,
+  claimId: idSchema.optional(),
+  entityId: idSchema.optional(),
+  evidenceClaimIds: z.array(idSchema),
+}).strict();
+
+export const contextSelectionSchema = z.object({
+  strategy: z.literal("full_compact_state_m3"),
+  included: z.array(z.object({
+    kind: z.enum([
+      "seed",
+      "turn",
+      "entity",
+      "claim",
+      "obligation",
+      "event",
+      "event_link",
+      "outcome",
+      "narration",
+    ]),
+    id: idSchema,
+    reason: nonBlankString,
+  }).strict()),
+  omitted: z.tuple([]),
+  estimatedInputTokens: z.number().int().min(0),
+}).strict();
+
+export const validationResultSchema = z.object({
+  tier: z.enum([
+    "hard_structural",
+    "semantic_review",
+    "quality_diagnostic",
+  ]),
+  code: nonBlankString,
+  status: z.enum(["passed", "repaired", "warning"]),
+  message: nonBlankString,
+}).strict();
+
+export const modelMetadataSchema = z.object({
+  provider: nonBlankString,
+  model: nonBlankString,
+  latencyMs: z.number().min(0),
+  inputTokens: z.number().int().min(0).optional(),
+  outputTokens: z.number().int().min(0).optional(),
+  responseId: nonBlankString.optional(),
+}).strict().transform((metadata): ModelMetadata => {
+  const parsed: ModelMetadata = {
+    provider: metadata.provider,
+    model: metadata.model,
+    latencyMs: metadata.latencyMs,
+  };
+  if (metadata.inputTokens !== undefined) {
+    parsed.inputTokens = metadata.inputTokens;
+  }
+  if (metadata.outputTokens !== undefined) {
+    parsed.outputTokens = metadata.outputTokens;
+  }
+  if (metadata.responseId !== undefined) {
+    parsed.responseId = metadata.responseId;
+  }
+  return parsed;
+});
+
+export const turnArtifactDraftSchema: z.ZodType<TurnArtifactDraft> = z.object({
+  narration: nonBlankString,
+  implicationDispositions: z.array(implicationDispositionDraftSchema),
+  contextSelection: contextSelectionSchema,
+  validationResults: z.array(validationResultSchema),
+  modelAttempts: z.array(modelMetadataSchema),
+  promptVersion: z.literal(1),
+  repairCount: z.union([z.literal(0), z.literal(1)]),
+  acceptedResponse: z.json(),
+}).strict();
+
+export const turnArtifactRecordSchema: z.ZodType<TurnArtifactRecord> = z.object({
+  turnId: idSchema,
+  narration: nonBlankString,
+  implicationDispositions: z.array(implicationDispositionRecordSchema),
+  contextSelection: contextSelectionSchema,
+  validationResults: z.array(validationResultSchema),
+  modelAttempts: z.array(modelMetadataSchema),
+  promptVersion: z.literal(1),
+  repairCount: z.union([z.literal(0), z.literal(1)]),
+  acceptedResponse: z.json(),
+}).strict();
+
 export const committedTurnSchema: z.ZodType<CommittedTurn> = z.object({
   turn: acceptedTurnRecordSchema,
   outcome: outcomeRecordSchema,
@@ -572,6 +685,7 @@ export const committedTurnSchema: z.ZodType<CommittedTurn> = z.object({
   entities: z.array(entityRecordSchema),
   claims: z.array(claimRecordSchema),
   obligations: z.array(obligationRecordSchema),
+  artifact: turnArtifactRecordSchema.optional(),
   keyMaps: z.object({
     events: z.record(localKeySchema, idSchema),
     entities: z.record(localKeySchema, idSchema),

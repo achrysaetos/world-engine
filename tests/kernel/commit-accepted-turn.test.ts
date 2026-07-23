@@ -5,7 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { acceptedOperationSchema } from "../../src/kernel/schemas.js";
 import { SqliteWorldLedger } from "../../src/kernel/sqlite-world-ledger.js";
-import type { AcceptedTurnDraft } from "../../src/kernel/types.js";
+import type {
+  AcceptedTurnDraft,
+  TurnArtifactDraft,
+} from "../../src/kernel/types.js";
 
 const timestamp = "2026-07-23T00:00:00.000Z";
 
@@ -77,7 +80,15 @@ const createDraft = (
 const createLedger = (
   path: string,
   beforeWriteStage?: (
-    stage: "turn" | "events" | "entities" | "claims" | "obligations" | "outcome" | "links",
+    stage:
+      | "turn"
+      | "events"
+      | "entities"
+      | "claims"
+      | "obligations"
+      | "outcome"
+      | "links"
+      | "artifacts",
   ) => void,
 ) => {
   let generatedIds = 0;
@@ -97,6 +108,50 @@ const createWorld = (ledger: SqliteWorldLedger) => ledger.createWorld({
   seedVersion: 1,
   title: "The Salt Archive",
   rootBranchName: "main",
+});
+
+const createArtifactDraft = (): TurnArtifactDraft => ({
+  narration: "The compartment opens, revealing a brass key.",
+  implicationDispositions: [{
+    text: "The compartment contains a brass key.",
+    disposition: "stub_entity",
+    reason: "The action established a new object without further history.",
+    claim: { source: "draft", key: "compartment-is-open" },
+    entity: { source: "draft", key: "brass-key" },
+    evidenceClaims: [{
+      source: "draft",
+      key: "compartment-is-open",
+    }],
+  }],
+  contextSelection: {
+    strategy: "full_compact_state_m3",
+    included: [{
+      kind: "seed",
+      id: "salt-archive@1",
+      reason: "The authored seed establishes the archive.",
+    }],
+    omitted: [],
+    estimatedInputTokens: 1200,
+  },
+  validationResults: [{
+    tier: "hard_structural",
+    code: "accepted_turn_valid",
+    status: "passed",
+    message: "The accepted turn satisfies the kernel contract.",
+  }],
+  modelAttempts: [{
+    provider: "openai",
+    model: "gpt-5",
+    latencyMs: 125,
+    inputTokens: 800,
+    outputTokens: 240,
+    responseId: "response-1",
+  }],
+  promptVersion: 1,
+  repairCount: 0,
+  acceptedResponse: {
+    narration: "The compartment opens, revealing a brass key.",
+  },
 });
 
 const readDatabase = <T>(path: string, read: (database: DatabaseSync) => T): T => {
@@ -208,6 +263,8 @@ describe("SqliteWorldLedger.commitAcceptedTurn", () => {
       "put_claim",
       "put_obligation",
     ]);
+    expect(first.artifact).toBeUndefined();
+    expect(ledger.getTurnArtifact(first.turn.id)).toBeUndefined();
 
     const stored = readDatabase(path, (database) => ({
       operationsJson: (
@@ -554,6 +611,199 @@ describe("SqliteWorldLedger.commitAcceptedTurn", () => {
       outcomes: 0,
       event_links: 0,
     });
+
+    ledger.close();
+  });
+
+  it("resolves, persists, returns, and reads model-resolved turn artifacts", () => {
+    const path = createDatabasePath();
+    const { ledger } = createLedger(path);
+    const created = createWorld(ledger);
+    const artifactDraft = createArtifactDraft();
+
+    const committed = ledger.commitAcceptedTurn(
+      createDraft(created.world.id, created.rootBranch.id),
+      artifactDraft,
+    );
+    const expectedArtifact = {
+      turnId: committed.turn.id,
+      ...artifactDraft,
+      implicationDispositions: [{
+        text: artifactDraft.implicationDispositions[0]!.text,
+        disposition: artifactDraft.implicationDispositions[0]!.disposition,
+        reason: artifactDraft.implicationDispositions[0]!.reason,
+        claimId: committed.claims[0]!.id,
+        entityId: committed.entities[0]!.id,
+        evidenceClaimIds: [committed.claims[0]!.id],
+      }],
+    };
+
+    expect(committed.artifact).toEqual(expectedArtifact);
+    expect(ledger.getTurnArtifact(committed.turn.id)).toEqual(expectedArtifact);
+    expect(committed.turn.acceptedOperations).not.toContainEqual(
+      expect.objectContaining({ kind: "put_artifact" }),
+    );
+    expect(ledger.reconstruct({
+      worldId: created.world.id,
+      branchId: created.rootBranch.id,
+    })).not.toHaveProperty("artifacts");
+
+    ledger.close();
+  });
+
+  it("validates decoded artifact JSON payloads when reading", () => {
+    const path = createDatabasePath();
+    const { ledger } = createLedger(path);
+    const created = createWorld(ledger);
+    const committed = ledger.commitAcceptedTurn(
+      createDraft(created.world.id, created.rootBranch.id),
+      createArtifactDraft(),
+    );
+    ledger.close();
+
+    const typedJsonColumns = [
+      "implication_dispositions_json",
+      "context_selection_json",
+      "validation_results_json",
+      "model_attempts_json",
+    ] as const;
+    for (const column of typedJsonColumns) {
+      const database = new DatabaseSync(path);
+      const original = (
+        database.prepare(
+          `SELECT ${column} AS value FROM turn_artifacts WHERE turn_id = ?`,
+        ).get(committed.turn.id) as { value: string }
+      ).value;
+      database.prepare(
+        `UPDATE turn_artifacts SET ${column} = ? WHERE turn_id = ?`,
+      ).run("{}", committed.turn.id);
+      database.close();
+
+      const corrupted = new SqliteWorldLedger(path);
+      expect(() => corrupted.getTurnArtifact(committed.turn.id)).toThrow(
+        /corrupt stored turn artifact/i,
+      );
+      corrupted.close();
+
+      const restore = new DatabaseSync(path);
+      restore.prepare(
+        `UPDATE turn_artifacts SET ${column} = ? WHERE turn_id = ?`,
+      ).run(original, committed.turn.id);
+      restore.close();
+    }
+
+    const reopened = new SqliteWorldLedger(path);
+    expect(reopened.getTurnArtifact(committed.turn.id)?.acceptedResponse).toEqual({
+      narration: "The compartment opens, revealing a brass key.",
+    });
+    reopened.close();
+  });
+
+  it("rolls back all turn data when the artifacts write stage fails", () => {
+    const path = createDatabasePath();
+    let failArtifacts = false;
+    const injectedFailure = new Error("injected artifacts failure");
+    const { ledger } = createLedger(path, (stage) => {
+      if (failArtifacts && stage === "artifacts") throw injectedFailure;
+    });
+    const created = createWorld(ledger);
+    const draft = createDraft(created.world.id, created.rootBranch.id);
+    draft.events.unshift({
+      key: "latch-released",
+      summary: "The compartment latch releases.",
+      participantEntities: [],
+    });
+    draft.eventLinks = [{
+      fromEvent: { source: "draft", key: "compartment-opened" },
+      toEvent: { source: "draft", key: "latch-released" },
+      type: "caused_by",
+    }];
+    failArtifacts = true;
+
+    expect(() => ledger.commitAcceptedTurn(
+      draft,
+      createArtifactDraft(),
+    )).toThrow(injectedFailure);
+    expect(tableCounts(path)).toEqual({
+      turns: 0,
+      events: 0,
+      entities: 0,
+      claims: 0,
+      obligations: 0,
+      outcomes: 0,
+      event_links: 0,
+    });
+    expect(readDatabase(path, (database) =>
+      database.prepare(
+        "SELECT COUNT(*) AS count FROM turn_artifacts",
+      ).get())).toEqual({ count: 0 });
+
+    ledger.close();
+  });
+
+  it("rejects dangling artifact references before allocating permanent IDs", () => {
+    const path = createDatabasePath();
+    const { ledger, generatedIdCount } = createLedger(path);
+    const created = createWorld(ledger);
+    const artifact = createArtifactDraft();
+    artifact.implicationDispositions[0]!.claim = {
+      source: "draft",
+      key: "missing-claim",
+    };
+    expect(generatedIdCount()).toBe(2);
+
+    expect(() => ledger.commitAcceptedTurn(
+      createDraft(created.world.id, created.rootBranch.id),
+      artifact,
+    )).toThrow(/artifact.*claim|claim.*artifact/i);
+    expect(generatedIdCount()).toBe(2);
+    expect(tableCounts(path).turns).toBe(0);
+    expect(readDatabase(path, (database) =>
+      database.prepare(
+        "SELECT COUNT(*) AS count FROM turn_artifacts",
+      ).get())).toEqual({ count: 0 });
+
+    ledger.close();
+  });
+
+  it("enforces one visible player lineage and preserves its role on overlays", () => {
+    const path = createDatabasePath();
+    const { ledger } = createLedger(path);
+    const created = createWorld(ledger);
+    const firstDraft = createDraft(created.world.id, created.rootBranch.id);
+    firstDraft.entities[0]!.role = "player_character";
+    const first = ledger.commitAcceptedTurn(firstDraft);
+
+    expect(first.entities[0]!.role).toBe("player_character");
+    const competingDraft = createDraft(
+      created.world.id,
+      created.rootBranch.id,
+      first.turn.id,
+    );
+    competingDraft.entities[0]!.role = "player_character";
+    expect(() => ledger.commitAcceptedTurn(competingDraft)).toThrow(
+      /player.*lineage|lineage.*player/i,
+    );
+
+    const overlayDraft = createDraft(
+      created.world.id,
+      created.rootBranch.id,
+      first.turn.id,
+    );
+    overlayDraft.entities[0]!.lineage = {
+      source: "existing",
+      entityId: first.entities[0]!.id,
+    };
+    const overlay = ledger.commitAcceptedTurn(overlayDraft);
+    expect(overlay.entities[0]!.role).toBe("player_character");
+    expect(overlay.turn.acceptedOperations).toContainEqual({
+      kind: "put_entity",
+      entity: expect.objectContaining({ role: "player_character" }),
+    });
+    expect(ledger.reconstruct({
+      worldId: created.world.id,
+      branchId: created.rootBranch.id,
+    }).entities[0]!.role).toBe("player_character");
 
     ledger.close();
   });
