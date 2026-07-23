@@ -1,12 +1,16 @@
 # World Engine
 
-World Engine is an experimental text-first game built around a persistent,
-inspectable world referee. The current implementation milestone is the
-transcript-only baseline used to evaluate future kernel behavior.
+World Engine is an experimental text-first game. The runnable transcript
+baseline and the Milestone 2 compact world ledger are both implemented.
+
+The transcript baseline remains runnable for evaluation. Milestone 2's kernel
+is model-free: it persists and reconstructs world state, but it is not yet a
+playable loop. Milestone 3 is the first milestone that connects normal player
+input and the referee to the kernel.
 
 ## Requirements
 
-- Node.js 22 or newer
+- Node.js >=22.13.0
 - An OpenAI API key
 - A model name available to that API key
 
@@ -21,20 +25,31 @@ export WORLD_ENGINE_MODEL="..."
 Runtime transcripts and ratings are written beneath `.world-engine/` and are
 not committed.
 
-## Play the baseline
+## Play the transcript baseline
 
 ```bash
 npm run baseline
 ```
 
-Resume a stored run:
-
-```bash
-npm run baseline -- --resume RUN_ID
-```
-
 The developer CLI uses `:quit` only to leave the local terminal session. It is
 not a player-facing Shape World command.
+
+## Inspect the compact ledger
+
+The Milestone 2 SQLite ledger defaults to `.world-engine/kernel.sqlite`.
+Inspect a branch by supplying both its world and branch IDs:
+
+```bash
+npm run kernel:inspect -- --world WORLD_ID --branch BRANCH_ID
+```
+
+Use `--db PATH` to inspect another SQLite file, or `--through TURN_ID` to
+reconstruct through an inclusive visible-turn cutoff.
+
+Branches use copy-on-write history: a fork inherits the source branch's
+effective turns through its selected cutoff, inclusively, and later turns on
+the source branch are not part of the child history. The `snapshots` table is
+currently an unused cache table; reconstruction does not read it.
 
 ## Run short fixtures
 
