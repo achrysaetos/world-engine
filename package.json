@@ -1,0 +1,30 @@
+{
+  "name": "world-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "baseline": "tsx src/cli/play-baseline.ts",
+    "eval:case": "tsx src/cli/run-evaluation-case.ts",
+    "eval:long": "tsx src/cli/run-long-evaluation.ts",
+    "eval:rate": "tsx src/cli/rate-run.ts",
+    "eval:report": "tsx src/cli/build-evaluation-report.ts"
+  },
+  "dependencies": {
+    "openai": "^6.48.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "tsx": "^4.23.1",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}

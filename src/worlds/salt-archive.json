@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "salt-archive",
+  "title": "The Salt Archive",
+  "premise": "In the cliff-city of Orison, certified memories are accepted as legal evidence. The Salt Archive stores them in glass tablets beneath the customs house, where truth, testimony, and ownership are never quite the same thing.",
+  "opening": "Rain needles the customs-house windows as you unlock the night entrance to the Salt Archive. Mara Venn, your former mentor, is waiting beside the intake desk with your old brass badge laid between her hands. Ministry auditors will arrive before dawn. Behind the sealed door to Vault Nine, seawater is dripping upward, and with each drop a voice repeats the childhood name you have never told anyone in Orison.",
+  "playerRole": "A former junior custodian returning to the Archive after an unexplained two-year absence.",
+  "knownNpc": {
+    "name": "Mara Venn",
+    "relationship": "Former mentor who trained the player and signed the report that ended their employment.",
+    "immediateWant": "Keep the auditors out of Vault Nine until she understands the anomaly."
+  },
+  "immediatePressure": {
+    "name": "The Dawn Audit",
+    "description": "Ministry auditors arrive before dawn to inventory prohibited memory tablets and seal any unlicensed vault."
+  },
+  "anomaly": "Seawater drips upward inside sealed Vault Nine and speaks the player's secret childhood name.",
+  "immutableRules": [
+    "A certified memory is admissible evidence but is not guaranteed to be objectively true.",
+    "Destroying a tablet removes the official record; it does not erase the remembered experience from a living mind."
+  ],
+  "tone": [
+    "intimate institutional mystery",
+    "restrained weirdness",
+    "consequences grounded in promises, evidence, and divided loyalties"
+  ]
+}
