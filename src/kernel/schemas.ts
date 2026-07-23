@@ -566,9 +566,10 @@ export const committedTurnSchema: z.ZodType<CommittedTurn> = z.object({
 }).strict();
 
 export const reconstructedStateSchema: z.ZodType<ReconstructedState> = z.object({
-  world: worldRecordSchema,
-  branch: branchRecordSchema,
-  turn: acceptedTurnRecordSchema.optional(),
+  worldId: idSchema,
+  branchId: idSchema,
+  throughTurnId: idSchema.optional(),
+  turns: z.array(acceptedTurnRecordSchema),
   entities: z.array(entityRecordSchema),
   claims: z.array(claimRecordSchema),
   obligations: z.array(obligationRecordSchema),

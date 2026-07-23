@@ -2,11 +2,20 @@ import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
+  acceptedTurnRecordSchema,
   acceptedTurnDraftSchema,
   branchRecordSchema,
   createWorldInputSchema,
+  eventLinkRecordSchema,
+  eventRecordSchema,
+  outcomeRecordSchema,
+  reconstructedStateSchema,
   worldRecordSchema,
 } from "./schemas.js";
+import {
+  replayAcceptedTurns,
+  type StoredAcceptedTurn,
+} from "./reconstruct-state.js";
 import {
   resolveAcceptedTurn,
   type AcceptedTurnVisibility,
@@ -19,6 +28,7 @@ import type {
   CreatedWorld,
   EntityKind,
   ObligationRecord,
+  ReconstructedState,
   WorldRecord,
 } from "./types.js";
 
@@ -60,6 +70,46 @@ type BranchRow = {
 type HeadTurnRow = {
   id: string;
   ordinal: number;
+};
+
+type AcceptedTurnRow = {
+  id: string;
+  world_id: string;
+  branch_id: string;
+  ordinal: number;
+  player_input: string;
+  committed_at: string;
+  accepted_operations_json: string;
+};
+
+type EventRow = {
+  id: string;
+  world_id: string;
+  branch_id: string;
+  turn_id: string;
+  ordinal: number;
+  summary: string;
+  participant_ids_json: string;
+  location_id: string | null;
+};
+
+type OutcomeRow = {
+  id: string;
+  world_id: string;
+  branch_id: string;
+  turn_id: string;
+  attempted_action: string;
+  resolution: string;
+  enabling_claim_ids_json: string;
+  obstructing_claim_ids_json: string;
+  resulting_event_ids_json: string;
+  justification: string;
+};
+
+type EventLinkRow = {
+  from_event_id: string;
+  to_event_id: string;
+  type: string;
 };
 
 type VisibleEntityRow = {
@@ -517,6 +567,77 @@ export class SqliteWorldLedger {
     return resolved;
   }
 
+  reconstruct(input: {
+    worldId: string;
+    branchId: string;
+    throughTurnId?: string | undefined;
+  }): ReconstructedState {
+    const world = this.getWorld(input.worldId);
+    if (!world) {
+      throw new Error(`World ${input.worldId} does not exist`);
+    }
+    const branch = this.getBranch(input.branchId);
+    if (!branch) {
+      throw new Error(`Branch ${input.branchId} does not exist`);
+    }
+    if (branch.worldId !== world.id) {
+      throw new Error(
+        `Branch ${branch.id} does not belong to world ${world.id}`,
+      );
+    }
+    if (branch.parentBranchId || branch.forkedFromTurnId) {
+      throw new Error(`Branch ${branch.id} is not a root branch`);
+    }
+
+    const rows = this.database.prepare(
+      `SELECT
+        id, world_id, branch_id, ordinal, player_input, committed_at,
+        accepted_operations_json
+       FROM turns
+       WHERE world_id = ? AND branch_id = ?
+       ORDER BY ordinal`,
+    ).all(world.id, branch.id) as unknown as AcceptedTurnRow[];
+    let visibleRows = rows;
+    if (input.throughTurnId !== undefined) {
+      const cutoffIndex = rows.findIndex(
+        (row) => row.id === input.throughTurnId,
+      );
+      if (cutoffIndex < 0) {
+        throw new Error(
+          `Turn ${input.throughTurnId} is not visible in branch ${branch.id}`,
+        );
+      }
+      visibleRows = rows.slice(0, cutoffIndex + 1);
+    }
+
+    if (visibleRows.length === 0) {
+      return reconstructedStateSchema.parse({
+        worldId: world.id,
+        branchId: branch.id,
+        ...(input.throughTurnId
+          ? { throughTurnId: input.throughTurnId }
+          : {}),
+        turns: [],
+        entities: [],
+        claims: [],
+        obligations: [],
+        events: [],
+        eventLinks: [],
+        outcomes: [],
+      });
+    }
+
+    const storedTurns = visibleRows.map((row) =>
+      this.loadStoredAcceptedTurn(row));
+    const reconstructed = replayAcceptedTurns(storedTurns);
+    return reconstructedStateSchema.parse({
+      ...reconstructed,
+      ...(input.throughTurnId
+        ? { throughTurnId: input.throughTurnId }
+        : {}),
+    });
+  }
+
   private bootstrap(database: DatabaseSync): void {
     database.exec("BEGIN IMMEDIATE");
     try {
@@ -589,6 +710,104 @@ export class SqliteWorldLedger {
       ])),
       events: new Set(events.map((event) => event.id)),
     };
+  }
+
+  private loadStoredAcceptedTurn(row: AcceptedTurnRow): StoredAcceptedTurn {
+    return this.parseStoredTurn(row.id, () => {
+      const turn = acceptedTurnRecordSchema.parse({
+        id: row.id,
+        worldId: row.world_id,
+        branchId: row.branch_id,
+        ordinal: row.ordinal,
+        playerInput: row.player_input,
+        committedAt: row.committed_at,
+        acceptedOperations: JSON.parse(row.accepted_operations_json),
+      });
+      const eventRows = this.database.prepare(
+        `SELECT
+          id, world_id, branch_id, turn_id, ordinal, summary,
+          participant_ids_json, location_id
+         FROM events
+         WHERE turn_id = ?
+         ORDER BY ordinal`,
+      ).all(turn.id) as unknown as EventRow[];
+      const events = eventRows.map((event) => eventRecordSchema.parse({
+        id: event.id,
+        worldId: event.world_id,
+        branchId: event.branch_id,
+        turnId: event.turn_id,
+        summary: event.summary,
+        participantIds: JSON.parse(event.participant_ids_json),
+        ...(event.location_id ? { locationId: event.location_id } : {}),
+      }));
+      const outcomeRow = this.database.prepare(
+        `SELECT
+          id, world_id, branch_id, turn_id, attempted_action, resolution,
+          enabling_claim_ids_json, obstructing_claim_ids_json,
+          resulting_event_ids_json, justification
+         FROM outcomes
+         WHERE turn_id = ?`,
+      ).get(turn.id) as OutcomeRow | undefined;
+      if (!outcomeRow) {
+        throw new Error("Accepted turn has no outcome");
+      }
+      const outcome = outcomeRecordSchema.parse({
+        id: outcomeRow.id,
+        worldId: outcomeRow.world_id,
+        branchId: outcomeRow.branch_id,
+        turnId: outcomeRow.turn_id,
+        attemptedAction: outcomeRow.attempted_action,
+        resolution: outcomeRow.resolution,
+        enablingClaimIds: JSON.parse(outcomeRow.enabling_claim_ids_json),
+        obstructingClaimIds: JSON.parse(
+          outcomeRow.obstructing_claim_ids_json,
+        ),
+        resultingEventIds: JSON.parse(outcomeRow.resulting_event_ids_json),
+        justification: outcomeRow.justification,
+      });
+      const linkRows = this.database.prepare(
+        `SELECT
+          event_links.from_event_id,
+          event_links.to_event_id,
+          event_links.type
+         FROM event_links
+         JOIN events explained
+           ON explained.id = event_links.from_event_id
+         LEFT JOIN events cause
+           ON cause.id = event_links.to_event_id
+         LEFT JOIN turns cause_turn
+           ON cause_turn.id = cause.turn_id
+         WHERE explained.turn_id = ?
+         ORDER BY
+           explained.ordinal,
+           cause_turn.ordinal,
+           cause.ordinal,
+           event_links.type`,
+      ).all(turn.id) as unknown as EventLinkRow[];
+      const eventLinks = linkRows.map((link) => eventLinkRecordSchema.parse({
+        fromEventId: link.from_event_id,
+        toEventId: link.to_event_id,
+        type: link.type,
+      }));
+
+      return {
+        turn,
+        events,
+        eventLinks,
+        outcome,
+      };
+    });
+  }
+
+  private parseStoredTurn<T>(turnId: string, parse: () => T): T {
+    try {
+      return parse();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Corrupt stored turn ${turnId}: ${message}`, {
+        cause: error,
+      });
+    }
   }
 
   private obligationSqlFields(obligation: ObligationRecord): {

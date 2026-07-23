@@ -382,9 +382,10 @@ export type CommittedTurn = {
 };
 
 export type ReconstructedState = {
-  world: WorldRecord;
-  branch: BranchRecord;
-  turn?: AcceptedTurnRecord | undefined;
+  worldId: string;
+  branchId: string;
+  throughTurnId?: string | undefined;
+  turns: AcceptedTurnRecord[];
   entities: EntityRecord[];
   claims: ClaimRecord[];
   obligations: ObligationRecord[];
