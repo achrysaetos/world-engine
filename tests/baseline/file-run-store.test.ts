@@ -1,4 +1,4 @@
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -57,5 +57,17 @@ describe("FileRunStore", () => {
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
     expect(await readdir(directory)).toEqual(["run-1.json"]);
+  });
+
+  it("removes a partial temporary file when writing it fails", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "world-runs-"));
+    const writeError = new Error("disk full");
+    const store = new FileRunStore(directory, async (path, contents) => {
+      await writeFile(path, contents, "utf8");
+      throw writeError;
+    });
+
+    await expect(store.save(run)).rejects.toBe(writeError);
+    expect(await readdir(directory)).toEqual([]);
   });
 });

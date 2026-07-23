@@ -3,8 +3,14 @@ import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BaselineRun } from "./types.js";
 
+type TemporaryFileWriter = (path: string, contents: string) => Promise<void>;
+
 export class FileRunStore {
-  constructor(private readonly rootDirectory: string) {}
+  constructor(
+    private readonly rootDirectory: string,
+    private readonly writeTemporaryFile: TemporaryFileWriter = (path, contents) =>
+      writeFile(path, contents, "utf8"),
+  ) {}
 
   async create(run: BaselineRun): Promise<void> {
     const destination = this.pathFor(run.id);
@@ -52,7 +58,15 @@ export class FileRunStore {
     destination: string,
   ): Promise<string> {
     const temporary = `${destination}.${randomUUID()}.tmp`;
-    await writeFile(temporary, `${JSON.stringify(run, null, 2)}\n`, "utf8");
+    try {
+      await this.writeTemporaryFile(
+        temporary,
+        `${JSON.stringify(run, null, 2)}\n`,
+      );
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => undefined);
+      throw error;
+    }
     return temporary;
   }
 }
