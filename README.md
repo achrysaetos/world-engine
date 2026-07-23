@@ -1,12 +1,12 @@
 # World Engine
 
-World Engine is an experimental text-first game. The runnable transcript
-baseline and the Milestone 2 compact world ledger are both implemented.
+World Engine is an experimental text-first game. Milestone 3 is playable: the
+kernel developer loop connects natural-language player input to the referee and
+compact world ledger.
 
-The transcript baseline remains runnable for evaluation. Milestone 2's kernel
-is model-free: it persists and reconstructs world state, but it is not yet a
-playable loop. Milestone 3 is the first milestone that connects normal player
-input and the referee to the kernel.
+The transcript baseline remains runnable as the comparison control for
+evaluation. The Milestone 2 ledger still persists and reconstructs world state;
+Milestone 3 adds the playable referee loop on top of it.
 
 ## Requirements
 
@@ -31,8 +31,27 @@ not committed.
 npm run baseline
 ```
 
-The developer CLI uses `:quit` only to leave the local terminal session. It is
-not a player-facing Shape World command.
+## Play the kernel loop
+
+```bash
+npm run kernel:play
+```
+
+Enter unrestricted prose for each player action. EOF / Ctrl-D exits the local
+developer loop; there are no slash commands or player-facing terminal commands.
+The loop stores its SQLite ledger at `.world-engine/kernel.sqlite` by default.
+Use `--world-file PATH` or `--db PATH` to select another authored seed or
+database path:
+
+```bash
+npm run kernel:play -- --world-file src/worlds/salt-archive.json --db .world-engine/kernel.sqlite
+```
+
+Every Milestone 3 invocation starts a fresh world and root branch. Save and
+resume are planned for Milestone 5. This loop defaults to `gpt-5.6-luna`; set
+`WORLD_ENGINE_MODEL` to explicitly override it. An ordinary turn uses one
+model call, with at most one bounded repair when the initial response fails
+validation.
 
 ## Inspect the compact ledger
 
