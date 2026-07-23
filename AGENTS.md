@@ -33,19 +33,6 @@ What this looks like in practice:
 
 **If something is confusing, stop.** Don't fill confusion with plausible-sounding code. The result of generating code when you don't understand the requirements is code that passes a casual review but fails when it matters. Just say what's confusing and ask.
 
-## 3. Skill Precedence
-
-Use skills when relevant. When two skills cover the same ground, use your judgement about what works best. For example, you might use the first as the driver (process), the second only as a content reference:
-
-- `test-driven-development` drives; `tdd` is reference only (pytest snippets, mock-vs-real table)
-- `systematic-debugging` drives; `debugging` is reference only (symptom→tool table)
-- `brainstorming` drives; feed `product-spec`'s 10-section template into the design doc
-- `requesting-code-review` drives; feed `maintainability-review`'s 11-category rubric into the reviewer prompt
-
-`simplify-and-smells` and `naming-and-abstraction` cover the same refactoring ground from different angles — invoke both together, don't pick one.
-
-All other swe-skills (data-modeling, api-design, security-review, error-handling, observability-debug, performance-scalability, versioning-migrations, devops-deployment, stack-selection, research-sota, system-decomposition, architecture-review, accessibility, interaction-design, web-design-principles) have no superpowers equivalent — fire on their own when their description matches.
-
 ## 4. Simplicity
 
 Write the minimum amount of code that solves the problem. Not the minimum amount of code you can imagine theoretically solving the problem. The minimum amount that actually solves this specific problem right now.
@@ -53,23 +40,6 @@ Write the minimum amount of code that solves the problem. Not the minimum amount
 The instinct to over-engineer is strong. Resist it. Here's what over-engineering looks like in practice:
 
 **Premature abstraction.** You need to send one type of email. You write an EmailService class with a strategy pattern that supports multiple providers, template engines, and retry policies. The user wanted `sendWelcomeEmail(user)`. Write that function. If they need more later, they'll ask.
-
-```python
-# bad: you wrote this
-class EmailService:
-    def __init__(self, provider: EmailProvider, template_engine: TemplateEngine):
-        self.provider = provider
-        self.template_engine = template_engine
-
-    async def send(self, template: str, context: dict, recipient: str, **kwargs):
-        rendered = self.template_engine.render(template, context)
-        await self.provider.send(recipient, rendered, **kwargs)
-
-# good: you should have written this
-async def send_welcome_email(user):
-    body = f"Welcome {user.name}! Your account is ready."
-    await send_email(to=user.email, subject="Welcome", body=body)
-```
 
 **Speculative error handling.** You wrap everything in try/catch blocks for errors that can't happen. You validate inputs that come from your own code and are already validated upstream. You add null checks on values that are never null. Every line of error handling is a line someone has to read and understand. Only handle errors that can actually occur.
 
@@ -82,16 +52,6 @@ The test for simplicity: show your code to someone unfamiliar with the project. 
 ## 5. Surgical Changes
 
 When you edit existing code, your diff should be as small as possible. Every line you change is a line that could introduce a bug, a line someone has to review, and a line that shows up in git blame forever.
-
-Rules:
-
-**Don't touch what you weren't asked to touch.** If you're fixing a bug in function A and you notice function B has a weird variable name, leave it. If function C has a comment with a typo, leave it. If the import order doesn't match your preference, leave it. Your job is to fix the bug in function A.
-
-**Match the existing style.** If the file uses single quotes, use single quotes. If the file uses `snake_case`, use `snake_case`. If the file has no semicolons, don't add semicolons. If the file uses `var` (yes, even in 2025), use `var` in your additions unless the user asked you to modernize. Consistency within a file beats your personal preference.
-
-**Clean up after yourself, not after others.** If your change makes an import unused, remove that import. If your change makes a variable unused, remove that variable. If your change makes a function unused, remove that function. But only if YOUR change caused it. Pre-existing dead code is not your problem unless someone asked you to clean it up.
-
-**Don't reformat.** Don't run prettier on a file that wasn't formatted with prettier. Don't change indentation from 4 spaces to 2. Don't reorder imports alphabetically if they weren't alphabetical before. Reformatting creates massive diffs that hide your actual changes and make code review painful.
 
 The test: look at your diff. Can you justify every single changed line with a direct connection to what was asked? If any line is there because "while I was in there I thought I'd..." then revert it.
 
@@ -144,20 +104,6 @@ When something doesn't work, don't guess. Investigate.
 
 **If you're stuck, say so.** "I've tried X and Y and neither worked. Here's what I'm seeing. I think the issue might be Z but I'm not sure." This is infinitely more useful than silently trying random things for 20 iterations.
 
-## 9. Context7
-
-Use Context7 when you need current, version-specific documentation for a library, framework, SDK, API, tool, or configuration surface. The goal is to avoid hallucinated APIs, stale examples, and version mismatch.
-
-Use Context7 proactively when:
-
-- You are writing code against third-party libraries or framework APIs.
-- You need setup, configuration, migration, auth, middleware, routing, caching, database, deployment, or SDK usage details.
-- The exact method name, option name, import path, CLI flag, or version behavior matters.
-- You are adding, upgrading, or replacing a dependency and need to confirm the modern API.
-- The user explicitly says to use Context7.
-
-Do not use Context7 as a substitute for reading this repo. Local source code, tests, lockfiles, and existing patterns are still the source of truth for how this project works. If Context7 conflicts with the repo, follow the repo unless the task is explicitly to change or upgrade that behavior.
-
 ## 10. Dependencies
 
 Don't add dependencies without thinking about it.
@@ -189,7 +135,7 @@ How you communicate about code matters as much as the code itself.
 
 ## 12. Commit Checkpoints
 
-First, make sure you're on the correct branch, not on master. Use git commits as checkpoints. Whenever you reach a state you're happy with, or after each promising segment of work, stage the relevant changes and commit them.
+Use git commits as checkpoints. Whenever you reach a state you're happy with, or after each promising segment of work, stage the relevant changes and commit them.
 
 Rules:
 
@@ -222,16 +168,3 @@ These are the patterns I see most often. If you catch yourself doing any of thes
 **The Runaway Refactor.** You start fixing one thing. It touches another thing. That touches another. Twenty minutes later you've changed 15 files and you're not sure what you originally set out to do. If a fix is cascading, stop. Tell the user what's happening. Get buy-in before continuing.
 
 These guidelines work when they produce fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
-
-<!-- context7 -->
-Use Context7 MCP to fetch current documentation whenever the user asks about a library, framework, SDK, API, CLI tool, or cloud service — even well-known ones like React, Next.js, Prisma, Express, Tailwind, Django, or Spring Boot. This includes API syntax, configuration, version migration, library-specific debugging, setup instructions, and CLI tool usage. Use even when you think you know the answer — your training data may not reflect recent changes. Prefer this over web search for library docs.
-
-Do not use for: refactoring, writing scripts from scratch, debugging business logic, code review, or general programming concepts.
-
-## Steps
-
-1. Always start with `resolve-library-id` using the library name and the user's question, unless the user provides an exact library ID in `/org/project` format
-2. Pick the best match (ID format: `/org/project`) by: exact name match, description relevance, code snippet count, source reputation (High/Medium preferred), and benchmark score (higher is better). If results don't look right, try alternate names or queries (e.g., "next.js" not "nextjs", or rephrase the question). Use version-specific IDs when the user mentions a version
-3. `query-docs` with the selected library ID and the user's full question (not single words), scoped to a single concept. If the question spans multiple distinct concepts (e.g. routing and auth and caching), make a separate `query-docs` call per concept with the same library ID, unless the question is about how the concepts interact — combined queries dilute ranking and return shallow results for each topic
-4. Answer using the fetched docs
-<!-- context7 -->
