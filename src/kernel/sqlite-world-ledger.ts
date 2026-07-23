@@ -22,8 +22,10 @@ import {
   resolveAcceptedTurn,
   type AcceptedTurnVisibility,
 } from "./resolve-accepted-turn.js";
+import { inspectBranch as buildBranchInspection } from "./inspect-branch.js";
 import type {
   AcceptedTurnDraft,
+  BranchInspection,
   BranchRecord,
   CommittedTurn,
   CreateWorldInput,
@@ -713,6 +715,23 @@ export class SqliteWorldLedger {
       ...(input.throughTurnId
         ? { throughTurnId: input.throughTurnId }
         : {}),
+    });
+  }
+
+  inspectBranch(input: {
+    worldId: string;
+    branchId: string;
+    throughTurnId?: string | undefined;
+  }): BranchInspection {
+    const world = this.getWorld(input.worldId);
+    if (!world) {
+      throw new Error(`World ${input.worldId} does not exist`);
+    }
+    const state = this.reconstruct(input);
+    return buildBranchInspection({
+      world,
+      lineage: this.getBranchLineage(world.id, input.branchId),
+      state,
     });
   }
 

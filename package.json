@@ -15,7 +15,8 @@
     "eval:case": "tsx src/cli/run-evaluation-case.ts",
     "eval:long": "tsx src/cli/run-long-evaluation.ts",
     "eval:rate": "tsx src/cli/rate-run.ts",
-    "eval:report": "tsx src/cli/build-evaluation-report.ts"
+    "eval:report": "tsx src/cli/build-evaluation-report.ts",
+    "kernel:inspect": "tsx src/cli/inspect-kernel.ts"
   },
   "dependencies": {
     "openai": "^6.48.0",

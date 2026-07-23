@@ -17,6 +17,7 @@ import type {
   ObligationRecord,
   OutcomeRecord,
   ReconstructedState,
+  TransitionOperation,
   WorldRecord,
 } from "./types.js";
 
@@ -595,7 +596,31 @@ export const reconstructedStateSchema: z.ZodType<ReconstructedState> = z.object(
 }).strict();
 
 export const branchInspectionSchema: z.ZodType<BranchInspection> = z.object({
-  branch: branchRecordSchema,
-  headTurn: acceptedTurnRecordSchema.optional(),
-  state: reconstructedStateSchema,
+  world: worldRecordSchema,
+  lineage: z.array(branchRecordSchema),
+  throughTurnId: idSchema.optional(),
+  turns: z.array(acceptedTurnRecordSchema),
+  transitions: z.array(z.object({
+    turn: acceptedTurnRecordSchema,
+    operation: acceptedOperationSchema.refine(
+      (operation): operation is TransitionOperation =>
+        operation.kind === "transition_claim"
+        || operation.kind === "transition_obligation",
+      "Inspection transitions require a transition operation",
+    ),
+    causedByEvent: eventRecordSchema,
+  }).strict()),
+  entities: z.array(entityRecordSchema),
+  claims: z.array(claimRecordSchema),
+  obligations: z.array(obligationRecordSchema),
+  events: z.array(eventRecordSchema),
+  outcomes: z.array(z.object({
+    outcome: outcomeRecordSchema,
+    resultingEvents: z.array(eventRecordSchema),
+  }).strict()),
+  eventLinks: z.array(z.object({
+    type: eventLinkTypeSchema,
+    explainedEvent: eventRecordSchema,
+    causeEvent: eventRecordSchema,
+  }).strict()),
 }).strict();

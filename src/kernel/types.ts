@@ -408,8 +408,38 @@ export type ReconstructedState = {
   outcomes: OutcomeRecord[];
 };
 
+export type TransitionOperation = Extract<
+  AcceptedOperation,
+  { kind: "transition_claim" } | { kind: "transition_obligation" }
+>;
+
+export type InspectedTransition = {
+  turn: AcceptedTurnRecord;
+  operation: TransitionOperation;
+  causedByEvent: EventRecord;
+};
+
+export type InspectedEventLink = {
+  type: EventLinkType;
+  explainedEvent: EventRecord;
+  causeEvent: EventRecord;
+};
+
+export type InspectedOutcome = {
+  outcome: OutcomeRecord;
+  resultingEvents: EventRecord[];
+};
+
 export type BranchInspection = {
-  branch: BranchRecord;
-  headTurn?: AcceptedTurnRecord | undefined;
-  state: ReconstructedState;
+  world: WorldRecord;
+  lineage: BranchRecord[];
+  throughTurnId?: string | undefined;
+  turns: AcceptedTurnRecord[];
+  transitions: InspectedTransition[];
+  entities: EntityRecord[];
+  claims: ClaimRecord[];
+  obligations: ObligationRecord[];
+  events: EventRecord[];
+  outcomes: InspectedOutcome[];
+  eventLinks: InspectedEventLink[];
 };
