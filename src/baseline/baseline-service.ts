@@ -42,10 +42,7 @@ export class BaselineService {
     seed: WorldSeed,
     playerInput: string,
   ): Promise<BaselineRun> {
-    const run = await this.store.load(runId);
-    if (run.worldSeedId !== seed.id) {
-      throw new Error(`Run ${runId} uses ${run.worldSeedId}, not ${seed.id}`);
-    }
+    const run = await this.resume(runId, seed);
 
     const generated = await generateBaselineTurn(
       this.client,
@@ -66,6 +63,22 @@ export class BaselineService {
     };
     await this.store.save(updated);
     return updated;
+  }
+
+  async resume(runId: string, seed: WorldSeed): Promise<BaselineRun> {
+    const run = await this.store.load(runId);
+    if (run.status !== "active") {
+      throw new Error(`Run ${runId} is ${run.status} and cannot be resumed`);
+    }
+    if (run.worldSeedId !== seed.id) {
+      throw new Error(`Run ${runId} uses ${run.worldSeedId}, not ${seed.id}`);
+    }
+    if (run.worldSeedVersion !== seed.version) {
+      throw new Error(
+        `Run ${runId} uses ${run.worldSeedId} version ${run.worldSeedVersion}, not version ${seed.version}`,
+      );
+    }
+    return run;
   }
 
   async complete(runId: string): Promise<BaselineRun> {

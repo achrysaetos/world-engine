@@ -55,6 +55,75 @@ describe("BaselineService", () => {
     ).rejects.toThrow("Run run-fixed uses salt-archive, not other-world");
   });
 
+  it("does not append to a completed run or consume its scripted response", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
+    const store = new FileRunStore(directory);
+    const client = new ScriptedModelClient(["Unused response."]);
+    const service = new BaselineService(client, store, () => "run-fixed");
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+    const started = await service.start(seed);
+    const completed = await service.complete(started.id);
+
+    await expect(service.play(started.id, seed, "I greet Mara.")).rejects.toThrow(
+      "Run run-fixed is completed and cannot be resumed",
+    );
+    expect(await store.load(started.id)).toEqual(completed);
+    await expect(
+      client.complete({ instructions: "", messages: [] }),
+    ).resolves.toMatchObject({ text: "Unused response." });
+  });
+
+  it("rejects a matching seed id with a different version before generation", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
+    const store = new FileRunStore(directory);
+    const service = new BaselineService(
+      new ScriptedModelClient(["Still available."]),
+      store,
+      () => "run-fixed",
+    );
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+    const started = await service.start(seed);
+    await store.save({ ...started, worldSeedVersion: 2 });
+
+    await expect(
+      service.play(started.id, seed, "I greet Mara."),
+    ).rejects.toThrow("Run run-fixed uses salt-archive version 2, not version 1");
+    expect(await store.load(started.id)).toMatchObject({
+      worldSeedVersion: 2,
+      turns: [],
+    });
+
+    await store.save(started);
+    await expect(service.play(started.id, seed, "I greet Mara.")).resolves.toMatchObject({
+      turns: [{ narration: "Still available." }],
+    });
+  });
+
+  it("resumes only compatible active runs", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
+    const store = new FileRunStore(directory);
+    const service = new BaselineService(
+      new ScriptedModelClient([]),
+      store,
+      () => "run-fixed",
+    );
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+    const started = await service.start(seed);
+    await store.save({ ...started, worldSeedVersion: 2 });
+
+    await expect(service.resume(started.id, seed)).rejects.toThrow(
+      "Run run-fixed uses salt-archive version 2, not version 1",
+    );
+    await store.save(started);
+    await expect(service.resume(started.id, seed)).resolves.toEqual(started);
+
+    await service.complete(started.id);
+
+    await expect(service.resume(started.id, seed)).rejects.toThrow(
+      "Run run-fixed is completed and cannot be resumed",
+    );
+  });
+
   it("does not persist a turn when generation fails", async () => {
     const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
     const store = new FileRunStore(directory);

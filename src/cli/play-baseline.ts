@@ -12,7 +12,9 @@ const seed = await loadWorldSeed(worldPath);
 const store = new FileRunStore(".world-engine/runs");
 const service = new BaselineService(OpenAIModelClient.fromEnv(), store);
 const resumeId = stringArg(args, "resume");
-let run = resumeId ? await store.load(resumeId) : await service.start(seed);
+let run = resumeId
+  ? await service.resume(resumeId, seed)
+  : await service.start(seed);
 
 console.log(`\n${run.worldTitle}\n`);
 console.log(run.opening);
