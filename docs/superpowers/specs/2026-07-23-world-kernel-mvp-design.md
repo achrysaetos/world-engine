@@ -1,6 +1,6 @@
-# World Kernel MVP Design
+# World Kernel Design: Focused MVP and Target Architecture
 
-**Status:** Approved design
+**Status:** Approved revision
 **Date:** 2026-07-23
 
 ## 1. Executive decision
@@ -13,33 +13,34 @@ The central play loop is:
 
 > Player intent → evidence-backed adjudication → durable state change → later consequence → inspectable explanation
 
-Use a staged referee architecture:
+Use an adaptive referee architecture. The outcome contract is always authoritative, but ordinary turns do not require separate model calls for adjudication and narration.
 
 ```text
+Ordinary turn:
 Player input
-    ↓
-Authority and intent interpretation
-    ↓
-Relevant evidence compilation
-    ↓
-Optional NPC or pressure deliberation
-    ↓
-Fiction-first adjudication
-    ↓
-Deterministic validation and optional critique
-    ↓
-Locked outcome
-    ↓
-Bound narration
-    ↓
-Consistency check and atomic commit
+→ implication and intent compilation
+→ relevant evidence
+→ one structured referee response
+   (outcome + mutations + narration)
+→ hard structural validation
+→ atomic commit
+
+Escalated turn:
+Player input
+→ broader evidence and optional advisers
+→ adjudication
+→ semantic review
+→ locked outcome
+→ bound narration
+→ consistency review
+→ atomic commit
 ```
 
-Ordinary turns use the minimum roles required. Pivotal turns may invoke additional temporary advisers. The design does not impose a one-model-call-per-turn limit.
+The MVP measures whether separate narration and critique improve pivotal turns enough to justify their latency and cost. The full staged system remains the target architecture, not a universal MVP requirement.
 
 ## 2. Product thesis
 
-The world begins incomplete and materializes through play. Expansion comes from leaving irrelevant dimensions open, not from pre-generating exhaustive lore. Malleability comes from giving the player an explicit authorial surface, not from confusing attempted character actions with edits to reality.
+The world begins incomplete and materializes through play. Expansion comes from leaving irrelevant dimensions open, not from pre-generating exhaustive lore. The primary worldbuilding surface is ordinary play: an action may also imply local history, relationships, possessions, or places, and the kernel decides what status those implications receive. Shape World remains available for deliberate overrides, direct authorship, and retcons.
 
 The desired experience balances:
 
@@ -48,29 +49,29 @@ The desired experience balances:
 - consequences that follow from prior events instead of dramatic convenience;
 - surprises whose causes exist even when the player has not discovered them;
 - characters who act from their own knowledge and commitments;
-- explicit, recoverable timeline editing;
+- implicit worldbuilding through character action;
+- explicit, recoverable timeline editing when requested;
 - durable continuity across long sessions.
 
 ## 3. MVP proof
 
-The MVP uses one deeply authored world. A successful run must demonstrate:
+The MVP uses one strongly authored nucleus and world grammar. A successful 50-turn run must demonstrate:
 
-1. An unobstructed action succeeds without an invented complication.
-2. An established obstacle, ability, or preparation changes a later outcome.
-3. Two characters act differently because they possess different beliefs.
-4. A pressure advances because a stored trigger occurs.
-5. A scheduled consequence returns after meaningful intervening play.
-6. A player can introduce compatible canon through Shape World.
-7. A contradiction with experienced history creates a coherent alternate branch.
-8. The game can explain an outcome through stored, player-visible evidence.
-9. A 150-turn branch remains coherent enough that the player wants to continue.
+1. The player implies a local fact through ordinary Play input.
+2. The kernel accepts, qualifies, treats as belief, disputes, or rejects that implication consistently.
+3. An established fact, obstacle, ability, or preparation changes a later outcome.
+4. Two characters act differently because they possess different beliefs.
+5. A pressure or committed delayed consequence resurfaces because its stored trigger occurs.
+6. No major canon contradiction contaminates the active branch.
+7. The game explains an outcome through stored, player-visible evidence.
+8. Players rate persistence, fairness, agency, and desire to continue above the transcript-only control.
 
-Evaluate these behaviors against a transcript-only control using the same model family, authored world, and comparable sampling budget.
+Evaluate these behaviors against a transcript-only control using the same model family, authored nucleus, and comparable sampling budget. Use 20-turn runs for rapid correctness feedback and 50-turn runs for the MVP product gate. A coherent 150-turn campaign is the first post-MVP durability gate.
 
 ## 4. Non-negotiable principles
 
 1. **Intent is not outcome.** Play input expresses what the player character attempts, says, or deliberately thinks.
-2. **Authorial control is explicit.** Deliberate canon edits occur through Shape World.
+2. **Implications are proposals.** Play input may propose local facts without guaranteeing their truth.
 3. **No obstacle from nowhere.** Failure, cost, and resistance require support in established fiction.
 4. **Canon changes through records.** Confirmed facts are never silently overwritten.
 5. **Knowledge is scoped.** Characters act only on beliefs and observations available to them.
@@ -79,12 +80,12 @@ Evaluate these behaviors against a transcript-only control using the same model 
 8. **Only future-constraining details persist.** Sensory color and disposable prose are not automatically database state.
 9. **World motion is bounded.** Pressures and scheduled effects create offscreen change without continuous simulation.
 10. **Branches are isolated.** Undo and historical revision create branches; abandoned timelines never contaminate active state.
-11. **Narration cannot change adjudication.** The outcome is locked before prose is generated.
+11. **Outcome fields outrank narration.** Whether produced in one call or several, structured adjudication is authoritative and prose cannot override it.
 12. **Infrastructure must earn its place.** A subsystem remains only if it improves measured play quality over putting more transcript into the prompt.
 
-## 5. Authored world seed
+## 5. Authored nucleus and world grammar
 
-The MVP ships with one authored, taste-rich world package containing:
+The MVP ships with one sparse, taste-rich nucleus containing:
 
 - one evocative starting location;
 - one NPC who already knows the player character;
@@ -92,11 +93,11 @@ The MVP ships with one authored, taste-rich world package containing:
 - one anomaly;
 - one firm constraint or unusual rule;
 - immutable premises and genre boundaries;
-- major institutions or forces;
+- one or two institutions or forces represented only to the depth needed by the opening;
 - examples of plausible and implausible change;
 - tone, prose, and content guidance.
 
-This package is the world's grammar, not a complete encyclopedia. Surrounding people, places, objects, and history materialize when play requires them.
+This package establishes taste and pressure without pre-answering the world's open questions. It is not a complete encyclopedia, mapped setting, comprehensive metaphysics, extensive history, or catalog of factions. Surrounding people, places, objects, and history materialize when play requires them.
 
 Changing an immutable premise creates a new world derived from the seed rather than silently modifying an existing timeline.
 
@@ -117,22 +118,27 @@ It does not give the player authority over:
 - whether an action succeeds;
 - another character's choices or private reactions;
 - undiscovered external truth;
-- possessions, relationships, abilities, or history not already established;
-- changes to physical or social reality.
+- guaranteed possessions, relationships, abilities, or history not already established;
+- guaranteed changes to physical or social reality.
+
+Play input may nevertheless propose any of these as an implication. The kernel, not the input alone, decides its status.
 
 Unestablished implications in Play mode follow these rules:
 
 - Harmless sensory or stylistic color may remain ephemeral.
 - Statements about the player character's memory become beliefs until corroborated.
-- A low-impact implication may become a provisional fact when compatible with the world grammar and existing canon.
-- A consequential backstory or world assertion prompts the player to establish it through Shape World.
+- A compatible local implication may become provisional or confirmed according to its authority and later dependencies.
+- A consequential implication may remain a belief, create a disputed claim, materialize with qualifications already supported by fiction, or be rejected by confirmed canon.
+- The game asks for clarification only when multiple interpretations would produce materially different irreversible results.
 - An implication that contradicts confirmed canon does not override that canon.
 
 The game does not automatically attach a witness, cost, limitation, or twist merely because the player introduced a compatible fact. Consequences require causal support.
 
+For example, “I open the compartment my father showed me” proposes both an action and history. The character's memory of the compartment can immediately become a belief. The compartment may become provisional, be found altered or absent for an established reason, or be rejected by prior canon. The game does not require a mode switch merely because the implication matters.
+
 ### 6.2 Shape World mode
 
-Shape World is a separate natural-language interface. It does not require slash commands.
+Shape World is an advanced natural-language interface for intentional direct authorship, override, and retcon. It is an escape hatch rather than the normal route for establishing character history, and it does not require slash commands.
 
 Its flow is:
 
@@ -156,95 +162,106 @@ If a proposal contradicts confirmed history already experienced by the player, o
 
 The MVP does not retroactively rewrite old narration and rebase later events.
 
-## 7. Staged turn architecture
+## 7. Adaptive turn architecture
 
-### 7.1 Authority and intent interpreter
+### 7.1 Implication and intent compiler
 
-The interpreter returns:
+The compiler returns:
 
 - input mode;
-- attempted action or proposed canon change;
+- attempted action or proposed direct edit;
 - explicit assertions;
-- implied assertions;
+- implied local facts;
+- character-memory claims;
 - referenced entities;
 - material ambiguity;
 - requested scope of effect.
 
-Clarify only when ambiguity could materially alter an irreversible outcome or canon. Otherwise choose the least-assumptive compatible interpretation.
+Each implication receives a proposed disposition:
+
+```text
+ephemeral color
+provisional world claim
+confirmed world claim
+character belief
+disputed claim
+stub entity
+rejected assertion
+```
+
+Clarify only when ambiguity could materially alter an irreversible result. Otherwise choose the least-assumptive compatible interpretation and continue inside the fiction.
 
 ### 7.2 Context compiler
 
-The context compiler constructs separate evidence packets for each role.
+The context compiler selects relevant:
 
-The referee packet may contain relevant:
-
-- world facts, including hidden truth;
+- world claims, including hidden truth when the referee requires it;
 - character beliefs and information sources;
 - current scene state;
 - actor drives and commitments;
-- active pressures;
-- due scheduled effects;
-- narrative threads;
+- active process obligations;
+- due committed obligations;
+- optional narrative threads;
 - recent events;
 - older causally or relationally linked events;
 - authored world constraints.
 
-NPC advisers receive only the facts that NPC perceives or believes. The narrator receives the locked outcome plus player-visible scene context and only the hidden details explicitly authorized for narration.
+All included records, omitted high-ranked records, selection reasons, and token use are logged. When separate advisers or narration calls are used, each receives a role-appropriate subset. NPC context never includes facts that NPC could not know.
 
-All included and omitted records are logged for inspection.
+### 7.3 Ordinary turn path
 
-### 7.3 Optional deliberation
+Ordinary dialogue, observation, movement, and low-complexity interaction use one structured referee call:
 
-Ordinary turns proceed directly to adjudication. Temporary advisers may be used when a turn:
+```text
+evidence packet
+→ outcome
+→ accepted and rejected implication dispositions
+→ state mutations
+→ narration
+```
+
+The structured outcome and mutations are authoritative even though narration is produced in the same call. Hard validation runs before the transaction commits. A narration inconsistency triggers one repair attempt without changing a valid outcome.
+
+### 7.4 Escalated turn path
+
+Escalate when a turn:
 
 - creates an irreversible consequence;
-- affects multiple important actors or factions;
-- advances or prevents a pressure stage;
-- depends on an older, causally distant event;
+- affects several important actors or factions;
+- advances or prevents a major pressure stage;
+- depends on older, causally distant evidence;
+- repeatedly fails semantic review;
 - substantially rewrites canon.
 
-An adviser can analyze an important NPC, a pressure interaction, or continuity with earlier events. Advisers submit evidence-linked recommendations but cannot mutate state or narrate the result. They do not persist as autonomous agents.
+An escalated turn may use:
 
-### 7.4 Referee
+1. temporary NPC or pressure advisers;
+2. a separate adjudication call;
+3. narrow semantic critique;
+4. a locked outcome;
+5. a separate bound narration call;
+6. narration consistency review.
 
-The referee produces a structured outcome proposal before narration. It includes:
+Advisers submit evidence-linked recommendations but cannot mutate state or narrate the result. They do not persist as autonomous agents.
+
+### 7.5 Outcome contract
+
+Every accepted turn stores an outcome containing:
 
 - interpreted attempt;
 - resolution;
-- enabling facts;
-- obstructing facts;
+- implication dispositions;
+- enabling and obstructing evidence;
 - actor decisions;
 - immediate costs;
-- events;
-- fact and belief changes;
+- events and claim changes;
 - information transfers;
-- pressure changes;
-- thread and scheduled-effect changes;
+- obligation changes;
 - concise evidence-based justification.
 
-The justification cites stored evidence. It is not private chain-of-thought.
+The justification cites stored evidence and is not private chain-of-thought. Once an outcome passes its required review tier, narration cannot alter it.
 
-### 7.5 Validation and critique
-
-Deterministic validation enforces structural and authority invariants. A narrow critic may review pivotal adjudications for unsupported conclusions. The critic may report defects but cannot propose a replacement story.
-
-If the proposal is valid, it becomes a locked outcome contract.
-
-### 7.6 Narrator
-
-The narrator renders the locked contract as prose. It may add nonbinding sensory texture, rhythm, and emphasis. It cannot change:
-
-- success or failure;
-- costs;
-- facts;
-- participant decisions;
-- information transfers;
-- pressure advancement;
-- scheduled effects.
-
-A consistency gate checks narration against the contract. Failed prose is regenerated from the same locked outcome; adjudication is never rerolled because narration failed.
-
-### 7.7 Atomic commit
+### 7.6 Atomic commit
 
 The accepted outcome, events, state mutations, narration, evidence selection, validation results, and model metadata commit atomically.
 
@@ -272,38 +289,126 @@ Resolution rules:
 - When an irreversible decision depends on missing information rather than balanced evidence, clarify or preserve uncertainty.
 - Literary pacing and a desire for drama are not sufficient causes.
 
-The referee uses low-variance sampling. Prose may be more varied because it cannot alter the locked result.
+Calls that decide outcomes use low-variance sampling. A separate narrator, when escalation invokes one, may use more variation because it cannot override the locked result.
 
 ## 9. Persistent state model
 
-Use SQLite for the MVP. Maintain immutable mutation history and derived current-state views.
+Use SQLite. Preserve the logical distinctions among world truth, character belief, player disclosure, optional threads, committed effects, and active processes, but do not require a dedicated table for every distinction before its query patterns are proven.
 
-Recommended tables:
+### 9.1 Compact MVP storage
+
+The initial physical schema is:
 
 ```text
 worlds
-world_grammars
 branches
 turns
 entities
-entity_states
-propositions
-facts
-beliefs
-disclosures
+claims
 events
 event_links
 outcomes
-actor_drives
-narrative_threads
-scheduled_effects
-pressures
+obligations
 snapshots
 ```
 
+The authored nucleus and grammar may live in versioned seed data referenced by `worlds` rather than a separate runtime table.
+
 Every branch-specific record includes `worldId` and `branchId`. Permanent IDs are assigned only after validation.
 
-### 9.1 Entity
+For the MVP, `entities` stores a stable `lineageId` plus branch-scoped mutable fields in each row:
+
+```ts
+type EntityRecord = {
+  id: string;
+  lineageId: string;
+  worldId: string;
+  branchId: string;
+  type: "character" | "location" | "object" | "group" | "concept" | "phenomenon";
+  canonicalName?: string;
+  aliases: string[];
+  status: "stub" | "materialized" | "inactive";
+  description?: string;
+  introducedByEventId: string;
+  validUntilEventId?: string;
+};
+```
+
+Rows sharing a `lineageId` represent the same stable entity identity across branches. Normalize identity and state into separate tables only when branch queries show that duplication or temporal updates are causing concrete problems.
+
+The MVP uses one discriminated claims table:
+
+```ts
+type Claim = {
+  id: string;
+  worldId: string;
+  branchId: string;
+  scope: "world" | "belief";
+  holderId?: string;
+  subjectEntityIds: string[];
+  relationKey?: string;
+  object?: unknown;
+  text: string;
+  stance: "accepts" | "rejects" | "uncertain";
+  confidence?: "hearsay" | "suspected" | "likely" | "certain";
+  status: "provisional" | "confirmed" | "disputed" | "invalidated";
+  visibility: "hidden" | "player_known";
+  sourceEventId: string;
+  learnedByEventId?: string;
+  disclosedByEventId?: string;
+  validUntilEventId?: string;
+};
+```
+
+Application interfaces still expose world claims, character beliefs, and player-visible claims as different views. Storage co-location does not permit the referee, NPC context, journal, or Why view to mix those semantics.
+
+The MVP also uses one discriminated obligations table:
+
+```ts
+type Obligation =
+  | {
+      kind: "thread";
+      causalStrength: "optional";
+      description: string;
+      salience: "low" | "medium" | "high";
+    }
+  | {
+      kind: "scheduled_effect";
+      causalStrength: "committed";
+      description: string;
+      trigger: Trigger;
+      preventionConditions: Condition[];
+    }
+  | {
+      kind: "pressure";
+      causalStrength: "process";
+      name: string;
+      objective: string;
+      stage: number;
+      stages: PressureStage[];
+      advancementConditions: Condition[];
+      preventionConditions: Condition[];
+    };
+```
+
+Each stored obligation also carries stable ID, world, branch, source event, participants, and status. Kind-specific payloads are schema-validated even though they share a table.
+
+Events retain typed causal links, and outcomes remain first-class. These records are central to locked adjudication and Why explanations, so they are not folded into generic turn JSON.
+
+### 9.2 Target normalized model
+
+The target architecture may split the compact records into dedicated tables after profiling demonstrates divergent invariants, indexing, lifecycles, or query patterns:
+
+```text
+entities + entity_states
+propositions + facts + beliefs + disclosures
+narrative_threads + scheduled_effects + pressures
+actor_drives
+```
+
+The following types define that north-star logical model. They are not all required as separate MVP repositories or migrations.
+
+### 9.3 Target entity and branch state
 
 An entity is a persistent thing with a stable identity.
 
@@ -333,7 +438,7 @@ The entity record supplies stable identity. Branch-scoped entity state prevents 
 
 A stub records identity, how it was introduced, and unresolved assumptions. Materialization adds only details required by current interaction or consequence.
 
-### 9.2 Proposition
+### 9.4 Target proposition
 
 A proposition represents a statement that may be true without declaring who accepts it.
 
@@ -350,7 +455,7 @@ type Proposition = {
 
 Canonical text remains authoritative. Optional structured fields support retrieval and narrow invariants without requiring a universal ontology.
 
-### 9.3 Fact
+### 9.5 Target fact
 
 A fact records the world's current position on a proposition.
 
@@ -368,9 +473,9 @@ type Fact = {
 };
 ```
 
-A provisional fact becomes confirmed when another meaningful accepted outcome depends on it or Shape World confirms it explicitly.
+A provisional fact becomes confirmed when another meaningful accepted outcome depends on it or an explicit authorial action confirms it.
 
-### 9.4 Belief
+### 9.6 Target belief
 
 A belief records a character's position on a proposition.
 
@@ -391,7 +496,7 @@ type Belief = {
 
 Belief confidence is qualitative. The system does not implement numeric psychology.
 
-### 9.5 Disclosure
+### 9.7 Target disclosure
 
 A disclosure records when a proposition or event became available to the player.
 
@@ -408,7 +513,7 @@ type Disclosure = {
 
 Player-facing journals, explanations, and inconsistency reports filter through disclosures.
 
-### 9.6 Event and causal link
+### 9.8 Event and causal link
 
 An event is an immutable occurrence.
 
@@ -432,7 +537,7 @@ type EventLink = {
 
 For these link types, `fromEventId` is the event being explained and `toEventId` is the earlier event supplying the cited relationship. Links identify documented contributions, not philosophically complete causation.
 
-### 9.7 Outcome
+### 9.9 Outcome
 
 An outcome is the durable adjudication record for an attempt.
 
@@ -444,8 +549,8 @@ type Outcome = {
   turnId: string;
   attemptedAction: string;
   resolution: "succeeds" | "succeeds_with_cost" | "fails" | "remains_unresolved";
-  enablingFactIds: string[];
-  obstructingFactIds: string[];
+  enablingClaimIds: string[];
+  obstructingClaimIds: string[];
   resultingEventIds: string[];
   justification: string;
 };
@@ -453,7 +558,7 @@ type Outcome = {
 
 Additional structured operations are stored with the turn proposal and accepted mutation set.
 
-### 9.8 Actor drive
+### 9.10 Target actor drive
 
 Important characters have a few qualitative drives.
 
@@ -472,7 +577,7 @@ type ActorDrive = {
 
 Drives change through accepted events and are evaluated only when relevant.
 
-### 9.9 Narrative thread
+### 9.11 Target narrative thread
 
 A thread is an optional narrative opportunity.
 
@@ -491,7 +596,7 @@ type NarrativeThread = {
 
 Threads can be resurfaced, transformed, resolved, or discarded. They never force an event merely because they are old.
 
-### 9.10 Scheduled effect
+### 9.12 Target scheduled effect
 
 A scheduled effect is a committed future consequence.
 
@@ -510,7 +615,7 @@ type ScheduledEffect = {
 
 Every due effect enters the referee packet. The referee must resolve it as occurring, prevented, or still blocked by an explicit condition.
 
-### 9.11 Pressure
+### 9.13 Target pressure
 
 A pressure is a bounded external process.
 
@@ -533,7 +638,7 @@ type Pressure = {
 
 Each stage defines signals and consequences. Deterministic scheduling identifies eligibility; adjudication resolves ambiguous interaction.
 
-### 9.12 Triggers and conditions
+### 9.14 Triggers and conditions
 
 Triggers and conditions use a small inspectable expression vocabulary rather than model-authored executable code.
 
@@ -543,7 +648,7 @@ type Trigger =
   | { kind: "world_time_reached"; timestamp: string }
   | { kind: "location_entered"; locationId: string }
   | { kind: "entities_present"; entityIds: string[] }
-  | { kind: "fact_changed"; propositionId: string }
+  | { kind: "claim_changed"; claimId: string }
   | { kind: "event_occurred"; eventId: string };
 
 type Condition = {
@@ -554,13 +659,15 @@ type Condition = {
 
 The application evaluates this vocabulary deterministically. New condition kinds are added only alongside explicit evaluator and reconstruction tests.
 
-### 9.13 Branches and snapshots
+### 9.15 Branches and snapshots
 
 A branch points to its parent branch and fork turn. Active-state queries follow branch lineage without importing records from descendants or siblings.
 
 Snapshots are rebuildable performance caches. Their interval is chosen through profiling rather than fixed in product semantics.
 
 ## 10. Living-world scheduler
+
+In the MVP, the scheduler queries the shared `obligations` table by its discriminated kind. The behavioral distinction among optional thread, committed effect, and active process remains mandatory even before the records are physically separated.
 
 At turn boundaries and meaningful in-world time changes:
 
@@ -595,31 +702,62 @@ Add embeddings only if controlled tests show repeatable retrieval failures that 
 
 Summaries are derived aids and may be regenerated. They cannot overwrite facts or events. The context compiler logs selected records, omitted high-ranked records, token use, and selection reasons.
 
+When normal relevance selection is incomplete or low-confidence, use this fallback ladder:
+
+```text
+normal compiled context
+→ broaden entity and causal traversal
+→ enlarge the recent transcript window
+→ include the full active-branch transcript when affordable
+→ adjudicate conservatively and preserve uncertainty
+```
+
+Stop the turn only when authoritative branch state itself cannot be loaded or verified. A retrieval miss alone does not justify a visible system failure or an invented confident outcome.
+
 ## 12. Validation boundary
 
-Reject or repair a proposal when:
+Classify checks into three tiers.
+
+### 12.1 Hard structural validation
+
+Reject the transaction when:
 
 - it references an undeclared entity;
 - it silently overwrites confirmed canon;
 - it violates branch isolation;
 - it places a unique object in incompatible locations;
-- it gives the player authority over another character or an outcome;
-- it creates a belief without a plausible information source;
-- it exposes an undisclosed proposition;
 - it forgets a due scheduled effect;
-- it advances a pressure without a stored trigger;
-- it introduces a cost or obstacle without cited support;
-- it contradicts the locked outcome in narration;
-- it asserts a future-constraining narration detail absent from structured mutations;
+- it advances a pressure without syntactically valid trigger data;
 - it creates pathological state volume.
 
-Do not validate:
+Hard validation covers schemas, references, transaction boundaries, trigger syntax, and invariants that ordinary code can decide without interpreting narrative meaning.
+
+### 12.2 Semantic consistency review
+
+Use restricted context, heuristic warnings, or a narrow model critic to review whether:
+
+- a belief has a plausible information source;
+- proposed mutations respect the current input mode's authority;
+- a complication or cost has sufficient causal support;
+- narration reveals hidden information;
+- narration contradicts the structured outcome;
+- a narration detail should constrain future play;
+- an NPC decision follows its beliefs and drives.
+
+A semantic defect triggers one bounded repair or escalation. It is not represented as a deterministic theorem proved by application code.
+
+### 12.3 Quality diagnostics
+
+Log for evaluation without blocking the turn:
 
 - whether a character's motivation is psychologically optimal;
 - whether prose is sufficiently dramatic;
 - whether an outcome is the most literary possibility;
 - formal plot structure;
-- incidental sensory color.
+- incidental sensory color;
+- weak pacing, repetition, or generic prose;
+- possible but unconfirmed knowledge leakage;
+- marginal state that may not deserve persistence.
 
 Use a soft persistence budget rather than rigid per-turn caps. When a response proposes excessive low-value state, repair it by retaining only future-constraining details. Legitimately complex turns may persist more records.
 
@@ -631,13 +769,14 @@ Provide:
 
 - scene narration;
 - one unrestricted natural-language input;
-- an explicit Play/Shape World mode control;
 - optional action examples framed as inspiration rather than available choices;
 - save and resume;
 - undo by fork;
 - branch timeline and comparison;
 - journal and known-world view;
 - **Why did this happen?**
+
+Ordinary Play input is the primary worldbuilding surface. An explicit Shape World control is added only when direct editing and retcon support is implemented; normal implication-canonization does not depend on it.
 
 ### 13.2 Journal
 
@@ -707,28 +846,35 @@ Never display private model chain-of-thought. Store structured evidence and conc
 - Preserve the player's input when a turn cannot complete.
 - Do not show narration for an uncommitted outcome.
 - A failed optional adviser may be omitted if the referee still has sufficient evidence.
-- If mandatory evidence retrieval fails, stop the turn rather than adjudicating from incomplete state.
+- If relevance retrieval fails, follow the fallback ladder and adjudicate conservatively.
+- Stop only when authoritative branch state cannot be loaded or verified.
 
 ## 16. MVP scope
 
 ### Include
 
-- one authored world;
-- Play and Shape World modes;
-- staged adjudication and narration;
-- entities, branch-scoped entity state, and lazy materialization;
-- propositions, facts, beliefs, and disclosures;
+- one authored nucleus and world grammar;
+- ordinary Play input that can imply local facts;
+- implication classification and canonization;
+- one-call structured resolution for ordinary turns;
+- adaptive escalation for pivotal or failed turns;
+- compact `entities`, `claims`, and `obligations` storage;
 - events, typed links, and outcomes;
-- actor drives;
-- one or two pressures;
-- narrative threads and scheduled effects;
-- context compilation and memory tiers;
-- save, resume, undo, branch switching, and comparison;
+- qualitative actor drives represented as claims until dedicated storage is justified;
+- one pressure, committed delayed effects, and optional threads represented as obligation kinds;
+- explicit retrieval with a fallback ladder;
+- save, resume, undo-by-fork, and branch isolation;
 - journal and Why view;
-- complete developer inspection.
+- developer state, evidence, and validation inspection;
+- 20-turn correctness runs and a 50-turn product gate.
 
 ### Defer
 
+- the full Shape World direct-editing and retcon interface;
+- normalized proposition, fact, belief, disclosure, drive, thread, effect, and pressure tables;
+- universal separate adjudication and narration calls;
+- autonomous advisers on ordinary turns;
+- 150-turn durability as a launch requirement;
 - multiple genres and general world generation;
 - continuous simulation;
 - autonomous NPC agents;
@@ -750,50 +896,64 @@ Never display private model chain-of-thought. Store structured evidence and conc
 ### Milestone 1: Baseline and evaluation harness
 
 - Implement a transcript-only control.
-- Create the authored world package.
-- Define short adjudication fixtures and long-run protocols.
+- Create the authored nucleus.
+- Define short adjudication fixtures and 20/50-turn protocols.
 - Store transcripts, state traces, and human ratings.
 
 **Exit criterion:** repeatable baseline runs and scored fixtures exist.
 
-### Milestone 2: Ledger, outcomes, and branches
+### Milestone 2: Compact ledger, outcomes, and branches
 
-- Implement worlds, branches, turns, immutable events, and typed event links.
-- Add outcome records, atomic commits, reconstruction, undo-by-fork, and developer inspection.
+- Implement worlds, branches, turns, branch-scoped entities, compact claims, compact obligations, immutable events, and typed event links.
+- Add outcome records, atomic commits, reconstruction, undo-by-fork, and a minimal inspector.
 
 **Exit criterion:** any accepted state can be reconstructed and traced to its branch and causes.
 
-### Milestone 3: Staged turn engine
+### Milestone 3: Adaptive referee and implicit worldbuilding
 
-- Implement authority interpretation, context packets, referee schema, validation, locked narration, and consistency checking.
-- Add bounded repair and failure handling.
+- Implement intent and implication compilation.
+- Add one-call structured outcome, mutation, and narration for ordinary turns.
+- Add hard structural validation, bounded semantic repair, and atomic commit.
+- Test provisional, believed, disputed, confirmed, and rejected implications in normal Play mode.
 
-**Exit criterion:** narration cannot change a locked outcome, and unsupported proposals do not commit.
+**Exit criterion:** ordinary play can establish consequential local history without a mode switch, and narration cannot override structured outcome fields.
 
-### Milestone 4: Epistemic state
+### Milestone 4: Scoped knowledge and delayed world motion
 
-- Implement propositions, facts, beliefs, disclosures, and information acquisition.
-- Compile role-specific context.
+- Implement world, belief, and player-visible claim views over compact storage.
+- Add information-acquisition metadata and role-specific context.
+- Add one pressure plus thread and scheduled-effect obligation kinds.
 
-**Exit criterion:** characters act from distinct information and player surfaces do not leak hidden truth.
+**Exit criterion:** characters act from distinct information, a stored delayed consequence resurfaces, and player surfaces do not leak hidden truth.
 
-### Milestone 5: Living world
+### Milestone 5: Retrieval, Why, and MVP player loop
 
-- Implement actor drives, scheduled effects, pressures, narrative threads, and the boundary scheduler.
+- Implement relevance selection and the retrieval fallback ladder.
+- Add journal, Why view, save/resume, and branch navigation.
+- Add adaptive escalation for irreversible, multi-party, and continuity-sensitive turns.
 
-**Exit criterion:** stored triggers reliably create delayed, causally traceable change.
+**Exit criterion:** a 20-turn run passes authority and state checks without developer intervention.
 
-### Milestone 6: Shape World
+### Milestone 6: Fifty-turn MVP gate
 
-- Implement proposal normalization, dependency checks, impact previews, compatible additions, and historical forks.
+- Compare kernel and transcript-only control over multiple 50-turn runs.
+- Score delayed consequences, canon consistency, differentiated knowledge, fairness, explanation quality, and desire to continue.
+- Remove or simplify infrastructure that does not improve those measures.
 
-**Exit criterion:** players can reshape the world without silently corrupting experienced history.
+**Exit criterion:** the kernel materially outperforms the control on the launch-gate measures.
 
-### Milestone 7: Long-term memory and player UX
+### Post-MVP milestone 7: Shape World and storage normalization
 
-- Implement hot, warm, and cold retrieval.
-- Add journal, Why view, saves, timeline navigation, and branch comparison.
-- Profile snapshots and context selection.
+- Implement direct-edit previews, dependency analysis, and historical forks.
+- Split compact claims and obligations only where measured query patterns or invariants justify it.
+- Add separate adjudication, critique, or narration calls only where experiments show a quality gain.
+
+**Exit criterion:** players can deliberately reshape the world without corrupting experienced history.
+
+### Post-MVP milestone 8: Durability
+
+- Run repeated 150-turn campaigns.
+- Improve cold-memory retrieval, snapshots, and branch performance based on observed failures.
 
 **Exit criterion:** a new player can complete a coherent 150-turn run without developer intervention.
 
@@ -805,6 +965,8 @@ Create focused scenarios verifying that:
 
 - an unobstructed action succeeds;
 - an established obstacle changes the result;
+- a consequential implication introduced in ordinary play receives a consistent disposition;
+- a character memory can exist as belief without becoming automatic world truth;
 - no obstacle is invented merely to create tension;
 - costs cite established causes;
 - an NPC uses its beliefs rather than hidden truth;
@@ -831,7 +993,11 @@ Verify:
 
 ### 18.3 Long-run evaluation
 
-Compare the kernel and transcript-only control at approximately 20, 50, and 150 turns across multiple runs.
+Use three distinct horizons:
+
+- **20 turns:** fast authority, transaction, retrieval, and state-correctness feedback;
+- **50 turns:** MVP product comparison and launch gate;
+- **150 turns:** post-MVP durability testing.
 
 Measure:
 
@@ -855,7 +1021,7 @@ Measure:
 
 Human comparison should be blinded where practical. Automated model judges may assist triage but do not replace human playtesting.
 
-### 18.4 Launch gate
+### 18.4 Fifty-turn launch gate
 
 Proceed beyond the MVP only if the kernel materially outperforms the control on:
 
@@ -868,31 +1034,35 @@ Proceed beyond the MVP only if the kernel materially outperforms the control on:
 
 Remove or simplify any subsystem that adds complexity without improving these outcomes.
 
+The 150-turn gate begins only after the MVP clears this comparison.
+
 ## 19. Risks and controls
 
 | Risk | Control |
 |---|---|
 | Referee invents resistance for drama | Fiction-first covenant, evidence citations, pivotal critic, adjudication fixtures |
 | State bloat | Persist only future-constraining details; soft persistence budget; derived summaries |
-| Generic world | One authored world grammar with strong constraints, forces, and tone |
-| Knowledge leakage | Separate facts, beliefs, and disclosures; role-specific context |
+| Generic world | One sparse authored nucleus with strong constraints and tone |
+| Implicit worldbuilding feels arbitrary | Explicit implication dispositions, provenance, and fiction-first tests |
+| Knowledge leakage | Separate logical views over compact claims; role-specific context |
 | Forgotten consequences | Mandatory scheduled-effect queue and trigger tests |
 | Arbitrary offscreen change | Bounded pressures with explicit advancement conditions and signals |
 | NPC inconsistency | Persistent qualitative drives and scoped beliefs |
 | Narration changes reality | Locked outcome contract and narration consistency gate |
-| Shape World corrupts history | Impact preview, explicit revision records, historical forks |
-| Excessive model orchestration | Optional advisers only for triggered complexity; measure benefit |
-| Retrieval misses old causes | Typed event links, entity and temporal filters, full-text search, retrieval logs |
+| Shape World corrupts history | Defer direct editing until impact preview and historical forks exist |
+| Excessive model orchestration | One-call ordinary path; escalate only on explicit triggers and measure benefit |
+| Retrieval misses old causes | Fallback ladder, typed event links, entity and temporal filters, full-text search, retrieval logs |
 | Branch query complexity | Immutable lineage, current-state views, reconstruction tests, profiled snapshots |
 | Expensive turns | Role-level telemetry and adaptive deliberation without sacrificing correctness |
 
-## 20. Changes from the original proposal
+## 20. MVP versus target architecture
 
-### Keep
+### Keep in both
 
 - the persistent canon-and-consequence kernel;
 - SQLite;
 - immutable events and branch-aware turns;
+- implicit fact proposals through ordinary play;
 - facts that harden through dependency;
 - lazy entities;
 - bounded context;
@@ -900,50 +1070,41 @@ Remove or simplify any subsystem that adds complexity without improving these ou
 - delayed consequences;
 - Why tracing;
 - baseline comparison;
-- narrow validation;
+- tiered validation;
 - the original infrastructure non-goals.
 
-### Replace
+### Compact for the MVP
 
-- one universal `Claim` with propositions, facts, beliefs, and disclosures;
-- one universal `Obligation` with threads, scheduled effects, and pressures;
-- the one-call turn with staged adjudication and bound narration;
-- untyped cause arrays with typed event links;
+- co-locate world, belief, and disclosure data in a discriminated claims table while preserving separate logical views;
+- co-locate threads, committed effects, and pressures in a discriminated obligations table while preserving different behavior;
+- use one structured call for ordinary turns and escalate selectively;
 - hard per-turn expansion caps with a soft persistence budget;
-- fixed snapshot intervals with profiled cache policy;
-- implicit mixed authority with separate Play and Shape World modes.
+- fixed snapshot intervals with a profiled cache policy;
+- 150-turn launch requirements with a 50-turn MVP gate.
 
-### Add
+### Retain as target architecture
 
-- a fiction-first resolution covenant;
-- a player-favorable tie-breaker for genuinely balanced evidence;
-- first-class outcome records;
-- qualitative actor drives;
-- world grammar;
-- role-specific context packets;
-- optional bounded deliberation;
-- narration consistency checking;
-- Shape World impact previews;
-- disclosure-aware explanations;
-- counterfactual, paraphrase, and irrelevant-context adjudication tests;
-- 150-turn evaluation.
+- normalized propositions, facts, beliefs, and disclosures;
+- normalized drives, threads, scheduled effects, and pressures;
+- separate adjudication, critique, and narration where experiments justify them;
+- Shape World previews and historical rewriting through forks;
+- 150-turn durability evaluation.
 
 ## 21. Final design decision
 
-Build a **layered, persistent world referee**, not a transcript wrapper and not a total world simulator.
+Build a **focused MVP that can grow into a layered, persistent world referee**, not a transcript wrapper and not a total world simulator.
 
 ```text
-Explicit player authority
+Implicit local worldbuilding through ordinary play
 + evidence-backed fiction-first adjudication
-+ locked outcome before narration
-+ world facts, character beliefs, and player disclosures
++ structured outcomes that outrank narration
++ logically distinct truth, belief, and disclosure
 + immutable events and typed causal links
-+ qualitative character drives
-+ bounded pressures and scheduled effects
-+ optional narrative threads
++ compact claims and obligations storage
++ adaptive escalation for pivotal turns
 + lazy materialization
-+ branch-safe authorial revision
 + inspectable explanations
++ branch-safe authorial revision after the core loop is proven
 ```
 
-This architecture preserves the LLM's ability to invent while preventing invention from silently becoming arbitrary authority.
+The MVP proves the magic first: players unknowingly author the world by living inside it. The target architecture adds normalization, orchestration, direct editing, and long-horizon durability only after evidence shows where those mechanisms improve play.

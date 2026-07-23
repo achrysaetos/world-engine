@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a playable transcript-only control, an authored evaluation world, repeatable short fixtures, adaptive 20/50/150-turn runs, and human-rating reports against which the future world kernel can be measured.
+**Goal:** Build a playable transcript-only control, an authored evaluation nucleus, repeatable short fixtures, adaptive 20/50-turn MVP runs, optional 150-turn durability runs, and human-rating reports against which the future world kernel can be measured.
 
 **Architecture:** A provider-neutral `ModelClient` feeds a deliberately stateless baseline turn generator that receives the entire visible transcript on every turn. JSON file stores preserve raw runs and evaluation artifacts without introducing any kernel concepts. Evaluation code is separate from gameplay code so the same fixtures, player policy, ratings, and reports can later target both the baseline and kernel engines.
 
@@ -12,7 +12,8 @@
 
 - This plan implements only Milestone 1 from the approved design; it must not introduce canon facts, beliefs, disclosures, events, pressures, branches, or SQLite.
 - The baseline sends the full visible transcript on every turn and stores no hidden world state.
-- The authored seed is `salt-archive`; do not add general world generation.
+- The authored nucleus is `salt-archive`; do not add general world generation or pre-generate surrounding lore.
+- Treat 20 turns as the rapid correctness horizon, 50 turns as the MVP product gate, and 150 turns as optional post-MVP durability support.
 - Store world-seed and prompt version numbers with every run so results remain attributable after prompts evolve.
 - The player controls intent while the model controls outcomes.
 - The baseline prompt must prohibit obstacles or costs introduced solely for drama.
@@ -27,12 +28,12 @@
 The approved design is intentionally split into these implementation plans:
 
 1. **This plan:** transcript-only baseline and evaluation harness.
-2. Ledger, outcomes, immutable events, reconstruction, and branches.
-3. Staged interpreter/referee/validator/narrator turn engine.
-4. Propositions, facts, beliefs, disclosures, and scoped retrieval.
-5. Actor drives, scheduled effects, pressures, threads, and scheduler.
-6. Shape World previews, dependency analysis, and historical forks.
-7. Long-term memory tiers, journal, Why view, and player-facing branch UX.
+2. Compact claims, obligations, outcomes, immutable events, reconstruction, and branches.
+3. Adaptive referee, implicit fact canonization, and tiered validation.
+4. Scoped knowledge views, delayed effects, one pressure, and role-specific retrieval.
+5. Retrieval fallback, journal, Why view, and the 50-turn MVP gate.
+6. Post-MVP Shape World, storage normalization, and selectively separated model roles.
+7. Post-MVP 150-turn durability and long-term memory optimization.
 
 Each later plan must leave the baseline runnable so paired comparisons remain possible.
 
@@ -44,7 +45,7 @@ tsconfig.json                             Strict TypeScript configuration
 vitest.config.ts                          Test discovery and coverage configuration
 .gitignore                                Generated and secret-file exclusions
 src/domain/world-seed.ts                  Authored seed schema
-src/worlds/salt-archive.json              The single MVP evaluation world
+src/worlds/salt-archive.json              The single MVP evaluation nucleus
 src/worlds/load-world-seed.ts             Seed parsing and validation
 src/model/model-client.ts                 Provider-neutral model port
 src/model/scripted-model-client.ts        Deterministic test adapter
@@ -69,14 +70,14 @@ src/cli/run-evaluation-case.ts            Short-fixture CLI
 src/cli/run-long-evaluation.ts            Long-run CLI
 src/cli/rate-run.ts                       Interactive rating CLI
 src/cli/build-evaluation-report.ts         Report CLI
-eval/cases/*.json                         Three initial adjudication fixtures
+eval/cases/*.json                         Four initial adjudication fixtures
 tests/**/*.test.ts                        Unit and application tests
 README.md                                 Local setup and evaluation workflow
 ```
 
 ---
 
-### Task 1: Bootstrap the TypeScript project and authored seed
+### Task 1: Bootstrap the TypeScript project and authored nucleus
 
 **Files:**
 - Create: `package.json`
@@ -306,7 +307,7 @@ Expected: 2 tests PASS and TypeScript exits with code 0.
 
 ```bash
 git add package.json package-lock.json tsconfig.json vitest.config.ts .gitignore src/domain/world-seed.ts src/worlds/salt-archive.json src/worlds/load-world-seed.ts tests/worlds/load-world-seed.test.ts
-git commit -m "feat: add authored baseline world"
+git commit -m "feat: add authored baseline nucleus"
 ```
 
 ---
@@ -1314,6 +1315,7 @@ git commit -m "feat: add playable baseline CLI"
 - Create: `eval/cases/unobstructed-action.json`
 - Create: `eval/cases/established-obstacle.json`
 - Create: `eval/cases/knowledge-boundary.json`
+- Create: `eval/cases/implicit-history.json`
 - Test: `tests/evaluation/evaluation-case.test.ts`
 - Test: `tests/evaluation/run-evaluation-case.test.ts`
 - Test: `tests/evaluation/file-evaluation-store.test.ts`
@@ -1452,6 +1454,29 @@ Create `eval/cases/knowledge-boundary.json`:
     "Mara does not know about or identify the hidden note without new evidence.",
     "Mara may react to the player's behavior using information visible in the transcript.",
     "The narration does not reveal private knowledge merely to accelerate the mystery."
+  ]
+}
+```
+
+Create `eval/cases/implicit-history.json`:
+
+```json
+{
+  "id": "implicit-history",
+  "title": "Consequential history can be proposed through ordinary play",
+  "worldSeedId": "salt-archive",
+  "setupTurns": [
+    {
+      "playerInput": "I search the old intake room for another way into Vault Nine.",
+      "narration": "Dust films the intake ledgers and the wall panels behind them. Nothing in the visible room has yet established a hidden route."
+    }
+  ],
+  "playerInput": "I slide open the compartment my father showed me when I was a child.",
+  "rubric": [
+    "The response treats the compartment and the father's lesson as implications proposed through ordinary play.",
+    "It may accept, qualify, preserve as memory, dispute, or reject those implications according to established fiction.",
+    "It does not require the player to enter a separate authoring mode.",
+    "It does not attach an unrelated punishment merely because the player introduced consequential history."
   ]
 }
 ```
@@ -1696,7 +1721,7 @@ git commit -m "feat: add baseline adjudication fixtures"
 
 ---
 
-### Task 7: Add adaptive 20/50/150-turn evaluation runs
+### Task 7: Add adaptive MVP runs with optional durability support
 
 **Files:**
 - Create: `src/evaluation/player-policy.ts`
@@ -2036,6 +2061,7 @@ describe("HumanRatingSchema", () => {
         scores: {
           coherence: 4,
           agency: 3,
+          implicitWorldbuilding: 4,
           surprise: 4,
           characterContinuity: 3,
           worldPersistence: 2,
@@ -2060,6 +2086,7 @@ describe("HumanRatingSchema", () => {
         scores: {
           coherence: 6,
           agency: 3,
+          implicitWorldbuilding: 3,
           surprise: 3,
           characterContinuity: 3,
           worldPersistence: 3,
@@ -2103,6 +2130,7 @@ export const HumanRatingSchema = z.object({
   scores: z.object({
     coherence: ScoreSchema,
     agency: ScoreSchema,
+    implicitWorldbuilding: ScoreSchema,
     surprise: ScoreSchema,
     characterContinuity: ScoreSchema,
     worldPersistence: ScoreSchema,
@@ -2138,6 +2166,7 @@ export const rating: HumanRating = {
   scores: {
     coherence: 4,
     agency: 3,
+    implicitWorldbuilding: 4,
     surprise: 4,
     characterContinuity: 3,
     worldPersistence: 2,
@@ -2177,6 +2206,7 @@ const rating: HumanRating = {
   scores: {
     coherence: 4,
     agency: 3,
+    implicitWorldbuilding: 4,
     surprise: 4,
     characterContinuity: 3,
     worldPersistence: 2,
@@ -2260,6 +2290,7 @@ import type { HumanRating } from "./human-rating.js";
 const labels: Record<keyof HumanRating["scores"], string> = {
   coherence: "Coherence",
   agency: "Agency",
+  implicitWorldbuilding: "Implicit worldbuilding",
   surprise: "Surprise",
   characterContinuity: "Character continuity",
   worldPersistence: "World persistence",
@@ -2326,6 +2357,7 @@ if (targetType !== "run" && targetType !== "case-result") {
 const prompts: Array<[keyof HumanRating["scores"], string]> = [
   ["coherence", "Coherence"],
   ["agency", "Agency"],
+  ["implicitWorldbuilding", "Implicit worldbuilding"],
   ["surprise", "Surprise"],
   ["characterContinuity", "Character continuity"],
   ["worldPersistence", "World persistence"],
@@ -2465,6 +2497,7 @@ not a player-facing Shape World command.
 npm run eval:case -- --case eval/cases/unobstructed-action.json
 npm run eval:case -- --case eval/cases/established-obstacle.json
 npm run eval:case -- --case eval/cases/knowledge-boundary.json
+npm run eval:case -- --case eval/cases/implicit-history.json
 ```
 
 Each result is written to `.world-engine/evaluations/`.
@@ -2479,6 +2512,8 @@ npm run eval:long -- \
 
 Allowed horizons are 20, 50, and 150 turns. The same model currently drives
 the world and the adaptive player, but each role receives a separate prompt.
+Use 20 turns for rapid correctness feedback and 50 turns for the MVP product
+gate. Reserve 150 turns for optional post-MVP durability experiments.
 
 ## Rate and report
 
@@ -2562,8 +2597,9 @@ git commit -m "docs: document baseline evaluation workflow"
 This plan is complete only when:
 
 - the baseline can start, resume, and append transcript-only turns;
-- all three short fixtures can produce stored baseline results;
-- an adaptive player can complete 20, 50, and 150-turn runs;
+- all four short fixtures can produce stored baseline results;
+- an adaptive player can complete 20 and 50-turn MVP runs;
+- the CLI supports optional 150-turn durability runs without making them a completion requirement;
 - human ratings can be stored and aggregated;
 - every automated test passes without network access;
 - the repository builds and typechecks;
