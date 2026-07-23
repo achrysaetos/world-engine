@@ -24,6 +24,11 @@ export type StoredAcceptedTurn = {
   outcome: OutcomeRecord;
 };
 
+export type ReplayAcceptedTurnsScope = {
+  worldId: string;
+  branchId: string;
+};
+
 type OrderedEntity = {
   record: EntityRecord;
   operationOrder: number;
@@ -70,24 +75,29 @@ const obligationStatuses = (
 
 export const replayAcceptedTurns = (
   storedTurns: StoredAcceptedTurn[],
+  scope?: ReplayAcceptedTurnsScope,
 ): ReconstructedState => {
   if (storedTurns.length === 0) {
     throw new Error("Cannot replay an empty accepted-turn history");
   }
 
-  const turns = storedTurns.map((stored, inputOrder) => ({
+  const parsedTurns = storedTurns.map((stored, inputOrder) => ({
     inputOrder,
     turn: acceptedTurnRecordSchema.parse(stored.turn),
     events: stored.events.map((event) => eventRecordSchema.parse(event)),
     eventLinks: stored.eventLinks.map((link) =>
       eventLinkRecordSchema.parse(link)),
     outcome: outcomeRecordSchema.parse(stored.outcome),
-  })).sort((left, right) =>
-    left.turn.ordinal - right.turn.ordinal
-    || left.inputOrder - right.inputOrder);
+  }));
+  const branchIds = new Set(parsedTurns.map(({ turn }) => turn.branchId));
+  const turns = branchIds.size === 1
+    ? parsedTurns.sort((left, right) =>
+      left.turn.ordinal - right.turn.ordinal
+      || left.inputOrder - right.inputOrder)
+    : parsedTurns;
 
-  const worldId = turns[0]!.turn.worldId;
-  const branchId = turns[0]!.turn.branchId;
+  const worldId = scope?.worldId ?? turns[0]!.turn.worldId;
+  const branchId = scope?.branchId ?? turns[0]!.turn.branchId;
   const acceptedTurns: AcceptedTurnRecord[] = [];
   const entities = new Map<string, OrderedEntity>();
   const entityIds = new Map<string, EntityRecord>();
@@ -100,7 +110,7 @@ export const replayAcceptedTurns = (
   const eventLinks: EventLinkRecord[] = [];
   const eventLinkKeys = new Set<string>();
   const turnIds = new Set<string>();
-  const turnOrdinals = new Set<number>();
+  const turnOrdinals = new Set<string>();
   let operationOrder = 0;
   let activeTurnId: string | undefined;
 
@@ -108,21 +118,31 @@ export const replayAcceptedTurns = (
     for (const stored of turns) {
       const { turn } = stored;
       activeTurnId = turn.id;
-      requireMatchingScope(turn, worldId, branchId, "Turn");
+      if (turn.worldId !== worldId) {
+        throw new Error(
+          `Turn belongs to world ${turn.worldId}, expected ${worldId}`,
+        );
+      }
       if (turnIds.has(turn.id)) {
         throw new Error(`Turn ${turn.id} has a conflicting immutable ID`);
       }
-      if (turnOrdinals.has(turn.ordinal)) {
+      const ordinalKey = `${turn.branchId}\u0000${turn.ordinal}`;
+      if (turnOrdinals.has(ordinalKey)) {
         throw new Error(
-          `Turn ordinal ${turn.ordinal} has a conflicting immutable ID`,
+          `Turn ordinal ${turn.ordinal} on branch ${turn.branchId} has a conflicting immutable ID`,
         );
       }
       turnIds.add(turn.id);
-      turnOrdinals.add(turn.ordinal);
+      turnOrdinals.add(ordinalKey);
       acceptedTurns.push(turn);
 
       for (const event of stored.events) {
-        requireMatchingScope(event, worldId, branchId, "Event");
+        requireMatchingScope(
+          event,
+          turn.worldId,
+          turn.branchId,
+          "Event",
+        );
         if (event.turnId !== turn.id) {
           throw new Error(
             `Event ${event.id} belongs to turn ${event.turnId}, expected ${turn.id}`,
@@ -131,7 +151,12 @@ export const replayAcceptedTurns = (
         putImmutable(events, event.id, event, "Event");
       }
 
-      requireMatchingScope(stored.outcome, worldId, branchId, "Outcome");
+      requireMatchingScope(
+        stored.outcome,
+        turn.worldId,
+        turn.branchId,
+        "Outcome",
+      );
       if (stored.outcome.turnId !== turn.id) {
         throw new Error(
           `Outcome ${stored.outcome.id} belongs to turn ${stored.outcome.turnId}, expected ${turn.id}`,
@@ -159,8 +184,8 @@ export const replayAcceptedTurns = (
           case "put_entity": {
             requireMatchingScope(
               operation.entity,
-              worldId,
-              branchId,
+              turn.worldId,
+              turn.branchId,
               "Entity",
             );
             putImmutable(
@@ -178,8 +203,8 @@ export const replayAcceptedTurns = (
           case "put_claim": {
             requireMatchingScope(
               operation.claim,
-              worldId,
-              branchId,
+              turn.worldId,
+              turn.branchId,
               "Claim",
             );
             putImmutable(
@@ -225,8 +250,8 @@ export const replayAcceptedTurns = (
           case "put_obligation": {
             requireMatchingScope(
               operation.obligation,
-              worldId,
-              branchId,
+              turn.worldId,
+              turn.branchId,
               "Obligation",
             );
             putImmutable(

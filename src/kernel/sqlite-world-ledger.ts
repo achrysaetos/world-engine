@@ -8,6 +8,8 @@ import {
   createWorldInputSchema,
   eventLinkRecordSchema,
   eventRecordSchema,
+  forkBeforeTurnInputSchema,
+  forkBranchInputSchema,
   outcomeRecordSchema,
   reconstructedStateSchema,
   worldRecordSchema,
@@ -27,6 +29,8 @@ import type {
   CreateWorldInput,
   CreatedWorld,
   EntityKind,
+  ForkBeforeTurnInput,
+  ForkBranchInput,
   ObligationRecord,
   ReconstructedState,
   WorldRecord,
@@ -82,6 +86,12 @@ type AcceptedTurnRow = {
   accepted_operations_json: string;
 };
 
+type EffectiveBranchHistory = {
+  branch: BranchRecord;
+  lineage: BranchRecord[];
+  turns: AcceptedTurnRow[];
+};
+
 type EventRow = {
   id: string;
   world_id: string;
@@ -110,12 +120,6 @@ type EventLinkRow = {
   from_event_id: string;
   to_event_id: string;
   type: string;
-};
-
-type VisibleEntityRow = {
-  id: string;
-  lineage_id: string;
-  type: EntityKind;
 };
 
 type VisibleObligationRow = {
@@ -379,6 +383,94 @@ export class SqliteWorldLedger {
     return row ? this.parseBranch(row) : undefined;
   }
 
+  getBranchLineage(worldId: string, branchId: string): BranchRecord[] {
+    if (!this.getWorld(worldId)) {
+      throw new Error(`World ${worldId} does not exist`);
+    }
+    return this.loadEffectiveBranchHistory(worldId, branchId).lineage;
+  }
+
+  forkBranch(input: ForkBranchInput): BranchRecord {
+    const fork = forkBranchInputSchema.parse(input);
+
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      if (!this.getWorld(fork.worldId)) {
+        throw new Error(`World ${fork.worldId} does not exist`);
+      }
+      const source = this.loadEffectiveBranchHistory(
+        fork.worldId,
+        fork.sourceBranchId,
+      );
+      if (
+        fork.throughTurnId !== null
+        && !source.turns.some((turn) => turn.id === fork.throughTurnId)
+      ) {
+        throw new Error(
+          `Turn ${fork.throughTurnId} is not visible in branch ${source.branch.id}`,
+        );
+      }
+
+      const branch = branchRecordSchema.parse({
+        id: this.generateId(),
+        worldId: fork.worldId,
+        parentBranchId: source.branch.id,
+        ...(fork.throughTurnId
+          ? { forkedFromTurnId: fork.throughTurnId }
+          : {}),
+        name: fork.name,
+        createdAt: this.now(),
+      });
+      this.database.prepare(
+        `INSERT INTO branches (
+          id, world_id, parent_branch_id, forked_from_turn_id, name, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(
+        branch.id,
+        branch.worldId,
+        branch.parentBranchId!,
+        branch.forkedFromTurnId ?? null,
+        branch.name,
+        branch.createdAt,
+      );
+      this.database.exec("COMMIT");
+      return branch;
+    } catch (error) {
+      try {
+        this.database.exec("ROLLBACK");
+      } catch {
+        // The transaction may already have been rolled back by SQLite.
+      }
+      throw error;
+    }
+  }
+
+  forkBeforeTurn(input: ForkBeforeTurnInput): BranchRecord {
+    const fork = forkBeforeTurnInputSchema.parse(input);
+    if (!this.getWorld(fork.worldId)) {
+      throw new Error(`World ${fork.worldId} does not exist`);
+    }
+    const source = this.loadEffectiveBranchHistory(
+      fork.worldId,
+      fork.sourceBranchId,
+    );
+    const targetIndex = source.turns.findIndex(
+      (turn) => turn.id === fork.turnId,
+    );
+    if (targetIndex < 0) {
+      throw new Error(
+        `Turn ${fork.turnId} is not visible in branch ${source.branch.id}`,
+      );
+    }
+
+    return this.forkBranch({
+      worldId: fork.worldId,
+      sourceBranchId: fork.sourceBranchId,
+      throughTurnId: source.turns[targetIndex - 1]?.id ?? null,
+      name: fork.name,
+    });
+  }
+
   commitAcceptedTurn(input: AcceptedTurnDraft): CommittedTurn {
     const draft = acceptedTurnDraftSchema.parse(input);
     const resolved = resolveAcceptedTurn(
@@ -576,44 +668,27 @@ export class SqliteWorldLedger {
     if (!world) {
       throw new Error(`World ${input.worldId} does not exist`);
     }
-    const branch = this.getBranch(input.branchId);
-    if (!branch) {
-      throw new Error(`Branch ${input.branchId} does not exist`);
-    }
-    if (branch.worldId !== world.id) {
-      throw new Error(
-        `Branch ${branch.id} does not belong to world ${world.id}`,
-      );
-    }
-    if (branch.parentBranchId || branch.forkedFromTurnId) {
-      throw new Error(`Branch ${branch.id} is not a root branch`);
-    }
-
-    const rows = this.database.prepare(
-      `SELECT
-        id, world_id, branch_id, ordinal, player_input, committed_at,
-        accepted_operations_json
-       FROM turns
-       WHERE world_id = ? AND branch_id = ?
-       ORDER BY ordinal`,
-    ).all(world.id, branch.id) as unknown as AcceptedTurnRow[];
-    let visibleRows = rows;
+    const history = this.loadEffectiveBranchHistory(
+      world.id,
+      input.branchId,
+    );
+    let visibleRows = history.turns;
     if (input.throughTurnId !== undefined) {
-      const cutoffIndex = rows.findIndex(
+      const cutoffIndex = history.turns.findIndex(
         (row) => row.id === input.throughTurnId,
       );
       if (cutoffIndex < 0) {
         throw new Error(
-          `Turn ${input.throughTurnId} is not visible in branch ${branch.id}`,
+          `Turn ${input.throughTurnId} is not visible in branch ${history.branch.id}`,
         );
       }
-      visibleRows = rows.slice(0, cutoffIndex + 1);
+      visibleRows = history.turns.slice(0, cutoffIndex + 1);
     }
 
     if (visibleRows.length === 0) {
       return reconstructedStateSchema.parse({
         worldId: world.id,
-        branchId: branch.id,
+        branchId: history.branch.id,
         ...(input.throughTurnId
           ? { throughTurnId: input.throughTurnId }
           : {}),
@@ -629,7 +704,10 @@ export class SqliteWorldLedger {
 
     const storedTurns = visibleRows.map((row) =>
       this.loadStoredAcceptedTurn(row));
-    const reconstructed = replayAcceptedTurns(storedTurns);
+    const reconstructed = replayAcceptedTurns(storedTurns, {
+      worldId: world.id,
+      branchId: history.branch.id,
+    });
     return reconstructedStateSchema.parse({
       ...reconstructed,
       ...(input.throughTurnId
@@ -676,39 +754,138 @@ export class SqliteWorldLedger {
     ).get(branchId) as HeadTurnRow | undefined;
   }
 
+  private loadEffectiveBranchHistory(
+    worldId: string,
+    branchId: string,
+    visiting = new Set<string>(),
+  ): EffectiveBranchHistory {
+    if (visiting.has(branchId)) {
+      throw new Error(`Branch lineage contains a cycle at ${branchId}`);
+    }
+
+    const branch = this.getBranch(branchId);
+    if (!branch) {
+      throw new Error(`Branch ${branchId} does not exist`);
+    }
+    if (branch.worldId !== worldId) {
+      throw new Error(
+        `Branch ${branch.id} belongs to world ${branch.worldId}, expected ${worldId}`,
+      );
+    }
+
+    visiting.add(branch.id);
+    let lineage: BranchRecord[] = [];
+    let inheritedTurns: AcceptedTurnRow[] = [];
+    if (branch.parentBranchId) {
+      const parent = this.getBranch(branch.parentBranchId);
+      if (!parent) {
+        throw new Error(
+          `Parent branch ${branch.parentBranchId} does not exist`,
+        );
+      }
+      if (parent.worldId !== worldId) {
+        throw new Error(
+          `Parent branch ${parent.id} belongs to world ${parent.worldId}, expected ${worldId}`,
+        );
+      }
+      const parentHistory = this.loadEffectiveBranchHistory(
+        worldId,
+        parent.id,
+        visiting,
+      );
+      lineage = parentHistory.lineage;
+      if (branch.forkedFromTurnId) {
+        const cutoffIndex = parentHistory.turns.findIndex(
+          (turn) => turn.id === branch.forkedFromTurnId,
+        );
+        if (cutoffIndex < 0) {
+          throw new Error(
+            `Fork turn ${branch.forkedFromTurnId} is not visible in parent branch ${parent.id}`,
+          );
+        }
+        inheritedTurns = parentHistory.turns.slice(0, cutoffIndex + 1);
+      }
+    } else if (branch.forkedFromTurnId) {
+      throw new Error(
+        `Branch ${branch.id} has a fork turn but no parent branch`,
+      );
+    }
+
+    const localTurns = this.database.prepare(
+      `SELECT
+        id, world_id, branch_id, ordinal, player_input, committed_at,
+        accepted_operations_json
+       FROM turns
+       WHERE branch_id = ?
+       ORDER BY ordinal`,
+    ).all(branch.id) as unknown as AcceptedTurnRow[];
+    const mismatchedTurn = localTurns.find((turn) =>
+      turn.world_id !== worldId || turn.branch_id !== branch.id);
+    if (mismatchedTurn) {
+      throw new Error(
+        `Turn ${mismatchedTurn.id} does not belong to ${worldId}/${branch.id}`,
+      );
+    }
+
+    visiting.delete(branch.id);
+    return {
+      branch,
+      lineage: [...lineage, branch],
+      turns: [...inheritedTurns, ...localTurns],
+    };
+  }
+
   private loadAcceptedTurnVisibility(branchId: string): AcceptedTurnVisibility {
+    const branch = this.getBranch(branchId);
     const head = this.readHeadTurn(branchId);
-    const entities = this.database.prepare(
-      "SELECT id, lineage_id, type FROM entities WHERE branch_id = ?",
-    ).all(branchId) as unknown as VisibleEntityRow[];
-    const claims = this.database.prepare(
-      "SELECT id FROM claims WHERE branch_id = ?",
-    ).all(branchId) as unknown as Array<{ id: string }>;
-    const obligations = this.database.prepare(
-      "SELECT id, kind FROM obligations WHERE branch_id = ?",
-    ).all(branchId) as unknown as VisibleObligationRow[];
-    const events = this.database.prepare(
-      "SELECT id FROM events WHERE branch_id = ?",
-    ).all(branchId) as unknown as Array<{ id: string }>;
+    const effectiveTurns = branch
+      ? this.loadEffectiveBranchHistory(branch.worldId, branch.id).turns.map(
+        (turn) => this.loadStoredAcceptedTurn(turn),
+      )
+      : [];
+    const entities = new Map<string, {
+      id: string;
+      lineageId: string;
+      type: EntityKind;
+    }>();
+    const claims = new Set<string>();
+    const obligations = new Map<string, VisibleObligationRow>();
+    const events = new Set<string>();
+    for (const stored of effectiveTurns) {
+      stored.events.forEach((event) => events.add(event.id));
+      for (const operation of stored.turn.acceptedOperations) {
+        switch (operation.kind) {
+          case "put_entity":
+            entities.set(operation.entity.id, {
+              id: operation.entity.id,
+              lineageId: operation.entity.lineageId,
+              type: operation.entity.type,
+            });
+            break;
+          case "put_claim":
+            claims.add(operation.claim.id);
+            break;
+          case "put_obligation":
+            obligations.set(operation.obligation.id, {
+              id: operation.obligation.id,
+              kind: operation.obligation.kind,
+            });
+            break;
+          case "transition_claim":
+          case "transition_obligation":
+            break;
+        }
+      }
+    }
 
     return {
-      branch: this.getBranch(branchId),
+      branch,
       headTurnId: head?.id ?? null,
       nextOrdinal: (head?.ordinal ?? 0) + 1,
-      entities: new Map(entities.map((entity) => [
-        entity.id,
-        {
-          id: entity.id,
-          lineageId: entity.lineage_id,
-          type: entity.type,
-        },
-      ])),
-      claims: new Set(claims.map((claim) => claim.id)),
-      obligations: new Map(obligations.map((obligation) => [
-        obligation.id,
-        obligation,
-      ])),
-      events: new Set(events.map((event) => event.id)),
+      entities,
+      claims,
+      obligations,
+      events,
     };
   }
 

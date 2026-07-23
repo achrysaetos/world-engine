@@ -374,7 +374,7 @@ describe("root accepted-turn reconstruction", () => {
     reconstructionLedger.close();
   });
 
-  it("rejects unknown, non-visible, and non-root reconstruction targets", () => {
+  it("rejects unknown and non-visible cutoffs and reconstructs non-root targets", () => {
     const fixture = createFixture();
     const {
       path,
@@ -423,10 +423,14 @@ describe("root accepted-turn reconstruction", () => {
       branchId: created.rootBranch.id,
       throughTurnId: sibling.turn.id,
     })).toThrow(new RegExp(`${sibling.turn.id}.*not visible`, "i"));
-    expect(() => ledger.reconstruct({
+    expect(ledger.reconstruct({
       worldId: created.world.id,
       branchId: "sibling-branch",
-    })).toThrow(/root branch/i);
+    })).toMatchObject({
+      worldId: created.world.id,
+      branchId: "sibling-branch",
+      turns: [sibling.turn],
+    });
 
     ledger.close();
   });

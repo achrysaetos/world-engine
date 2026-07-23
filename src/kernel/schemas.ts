@@ -12,6 +12,8 @@ import type {
   EntityRecord,
   EventLinkRecord,
   EventRecord,
+  ForkBeforeTurnInput,
+  ForkBranchInput,
   ObligationRecord,
   OutcomeRecord,
   ReconstructedState,
@@ -86,6 +88,20 @@ export const branchRecordSchema: z.ZodType<BranchRecord> = z.object({
   parentBranchId: idSchema.optional(),
   forkedFromTurnId: idSchema.optional(),
   createdAt: nonBlankString,
+}).strict();
+
+export const forkBranchInputSchema: z.ZodType<ForkBranchInput> = z.object({
+  worldId: idSchema,
+  sourceBranchId: idSchema,
+  throughTurnId: idSchema.nullable(),
+  name: nonBlankString,
+}).strict();
+
+export const forkBeforeTurnInputSchema: z.ZodType<ForkBeforeTurnInput> = z.object({
+  worldId: idSchema,
+  sourceBranchId: idSchema,
+  turnId: idSchema,
+  name: nonBlankString,
 }).strict();
 
 export const createWorldInputSchema: z.ZodType<CreateWorldInput> = z.object({

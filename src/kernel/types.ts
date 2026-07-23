@@ -75,6 +75,20 @@ export type BranchRecord = {
   createdAt: string;
 };
 
+export type ForkBranchInput = {
+  worldId: string;
+  sourceBranchId: string;
+  throughTurnId: string | null;
+  name: string;
+};
+
+export type ForkBeforeTurnInput = {
+  worldId: string;
+  sourceBranchId: string;
+  turnId: string;
+  name: string;
+};
+
 export type CreatedWorld = {
   world: WorldRecord;
   rootBranch: BranchRecord;
