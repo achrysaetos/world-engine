@@ -44,6 +44,27 @@ describe("buildRefereeRequest", () => {
     expect(request.instructions).toContain("exactly one draft player entity");
     expect(request.instructions).toContain("existing IDs and local draft keys exactly as provided");
     expect(request.instructions).toContain("authoritative outcome");
+    expect(request.instructions).toContain("Classify every identified implication");
+    expect(request.instructions).toContain(
+      "ephemeral_color: no claim or entity target",
+    );
+    expect(request.instructions).toContain(
+      "provisional_world_claim: provisional world claim only",
+    );
+    expect(request.instructions).toContain(
+      "confirmed_world_claim: confirmed world claim only",
+    );
+    expect(request.instructions).toContain(
+      "character_belief: holder-scoped belief claim only",
+    );
+    expect(request.instructions).toContain("disputed_claim: disputed claim only");
+    expect(request.instructions).toContain("stub_entity: stub entity only");
+    expect(request.instructions).toContain(
+      "rejected_assertion: no newly persisted claim or entity",
+    );
+    expect(request.instructions).toContain(
+      "Set unused claimKey and entityKey values to null",
+    );
     expect(request.instructions).toContain(
       "reason and justification contain only concise evidence summaries",
     );

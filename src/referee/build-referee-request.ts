@@ -11,6 +11,7 @@ const instructions = [
   "When one sole stable player-character entity already exists, identify and reuse it. Otherwise, on the first accepted turn, create exactly one draft player entity with the player_character role.",
   "Use existing IDs and local draft keys exactly as provided in the evidence packet. Do not rename, synthesize substitutes for, or reuse them across record kinds.",
   "The authoritative outcome determines the narration: narrationBinding must exactly match its resolution and resulting event keys, and narration must depict that authoritative outcome.",
+  "Classify every identified implication with exactly one disposition and target it as follows: ephemeral_color: no claim or entity target; provisional_world_claim: provisional world claim only; confirmed_world_claim: confirmed world claim only; character_belief: holder-scoped belief claim only; disputed_claim: disputed claim only; stub_entity: stub entity only; rejected_assertion: no newly persisted claim or entity. Set unused claimKey and entityKey values to null.",
   "Persisted reason and justification contain only concise evidence summaries. Do not output private chain-of-thought, hidden deliberation, or step-by-step reasoning.",
   "Return only a response conforming to the supplied strict schema.",
 ].join("\n\n");
