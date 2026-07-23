@@ -344,6 +344,37 @@ describe("SqliteWorldLedger.commitAcceptedTurn", () => {
     ledger.close();
   });
 
+  it("rejects a visible current-branch lineage ID when no entity row is cited", () => {
+    const path = createDatabasePath();
+    const { ledger } = createLedger(path);
+    const created = createWorld(ledger);
+    const mainTurn = ledger.commitAcceptedTurn(
+      createDraft(created.world.id, created.rootBranch.id),
+    );
+    const draft = createDraft(
+      created.world.id,
+      created.rootBranch.id,
+      mainTurn.turn.id,
+    );
+    draft.entities[0]!.lineage = {
+      source: "existing",
+      entityId: mainTurn.entities[0]!.lineageId,
+    };
+
+    expect(() => ledger.commitAcceptedTurn(draft)).toThrow(/visible entity/i);
+    expect(tableCounts(path)).toEqual({
+      turns: 1,
+      events: 1,
+      entities: 1,
+      claims: 1,
+      obligations: 1,
+      outcomes: 1,
+      event_links: 0,
+    });
+
+    ledger.close();
+  });
+
   it("allocates no IDs and commits nothing for duplicate or dangling references", () => {
     const path = createDatabasePath();
     const { ledger, generatedIdCount } = createLedger(path);
