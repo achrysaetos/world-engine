@@ -189,8 +189,6 @@ export const eventRecordSchema: z.ZodType<EventRecord> = z.object({
 }).strict();
 
 export const eventLinkRecordSchema: z.ZodType<EventLinkRecord> = z.object({
-  worldId: idSchema,
-  branchId: idSchema,
   fromEventId: idSchema,
   toEventId: idSchema,
   type: eventLinkTypeSchema,
@@ -213,13 +211,17 @@ const entityLineageDraftSchema = z.discriminatedUnion("source", [
   z.object({ source: z.literal("new") }).strict(),
   z.object({ source: z.literal("existing"), entityId: idSchema }).strict(),
 ]);
+const draftReferenceSchema = z.discriminatedUnion("source", [
+  z.object({ source: z.literal("draft"), key: localKeySchema }).strict(),
+  z.object({ source: z.literal("existing"), id: idSchema }).strict(),
+]);
 const draftTriggerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("turn_reached"), turnNumber: z.number().int().min(1) }).strict(),
   z.object({ kind: z.literal("world_time_reached"), timestamp: nonBlankString }).strict(),
-  z.object({ kind: z.literal("location_entered"), locationEntityKey: localKeySchema }).strict(),
-  z.object({ kind: z.literal("entities_present"), entityKeys: z.array(localKeySchema) }).strict(),
-  z.object({ kind: z.literal("claim_changed"), claimKey: localKeySchema }).strict(),
-  z.object({ kind: z.literal("event_occurred"), eventKey: localKeySchema }).strict(),
+  z.object({ kind: z.literal("location_entered"), locationEntity: draftReferenceSchema }).strict(),
+  z.object({ kind: z.literal("entities_present"), entities: z.array(draftReferenceSchema) }).strict(),
+  z.object({ kind: z.literal("claim_changed"), claim: draftReferenceSchema }).strict(),
+  z.object({ kind: z.literal("event_occurred"), event: draftReferenceSchema }).strict(),
 ]);
 const draftConditionSchema = z.object({
   trigger: draftTriggerSchema,
@@ -242,8 +244,8 @@ const entityDraftSchema = z.object({
 const claimDraftSchema = z.object({
   key: localKeySchema,
   scope: z.enum(["world", "belief"]),
-  holderEntityKey: localKeySchema.optional(),
-  subjectEntityKeys: z.array(localKeySchema),
+  holderEntity: draftReferenceSchema.optional(),
+  subjectEntities: z.array(draftReferenceSchema),
   relationKey: nonBlankString.optional(),
   object: z.json().optional(),
   text: nonBlankString,
@@ -251,23 +253,23 @@ const claimDraftSchema = z.object({
   confidence: z.enum(["hearsay", "suspected", "likely", "certain"]).optional(),
   status: claimStatusSchema,
   visibility: z.enum(["hidden", "player_known"]),
-  sourceEventKey: localKeySchema,
-  learnedByEventKey: localKeySchema.optional(),
-  disclosedByEventKey: localKeySchema.optional(),
-  validUntilEventKey: localKeySchema.optional(),
+  sourceEvent: draftReferenceSchema,
+  learnedByEvent: draftReferenceSchema.optional(),
+  disclosedByEvent: draftReferenceSchema.optional(),
+  validUntilEvent: draftReferenceSchema.optional(),
 }).strict().superRefine((claim, context) => {
-  if (claim.scope === "belief" && !claim.holderEntityKey) {
-    context.addIssue({ code: "custom", message: "Belief claims require holderEntityKey", path: ["holderEntityKey"] });
+  if (claim.scope === "belief" && !claim.holderEntity) {
+    context.addIssue({ code: "custom", message: "Belief claims require holderEntity", path: ["holderEntity"] });
   }
-  if (claim.scope === "world" && claim.holderEntityKey) {
-    context.addIssue({ code: "custom", message: "World claims cannot have holderEntityKey", path: ["holderEntityKey"] });
+  if (claim.scope === "world" && claim.holderEntity) {
+    context.addIssue({ code: "custom", message: "World claims cannot have holderEntity", path: ["holderEntity"] });
   }
 });
 
 const obligationDraftEnvelopeSchema = {
   key: localKeySchema,
-  sourceEventKey: localKeySchema,
-  participantEntityKeys: z.array(localKeySchema),
+  sourceEvent: draftReferenceSchema,
+  participantEntities: z.array(draftReferenceSchema),
 };
 const obligationDraftSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -292,7 +294,7 @@ const obligationDraftSchema = z.discriminatedUnion("kind", [
     kind: z.literal("pressure"),
     causalStrength: z.literal("process"),
     name: nonBlankString,
-    actorOrForceKey: localKeySchema.optional(),
+    actorOrForce: draftReferenceSchema.optional(),
     objective: nonBlankString,
     stage: z.number().int().min(0),
     stages: z.array(pressureStageDraftSchema).min(1),
@@ -305,33 +307,33 @@ const obligationDraftSchema = z.discriminatedUnion("kind", [
 const eventDraftSchema = z.object({
   key: localKeySchema,
   summary: nonBlankString,
-  participantEntityKeys: z.array(localKeySchema),
-  locationEntityKey: localKeySchema.optional(),
+  participantEntities: z.array(draftReferenceSchema),
+  locationEntity: draftReferenceSchema.optional(),
 }).strict();
 const eventLinkDraftSchema = z.object({
-  fromEventKey: localKeySchema,
-  toEventKey: localKeySchema,
+  fromEvent: draftReferenceSchema,
+  toEvent: draftReferenceSchema,
   type: eventLinkTypeSchema,
 }).strict();
 const outcomeDraftSchema = z.object({
   attemptedAction: nonBlankString,
   resolution: outcomeResolutionSchema,
-  enablingClaimKeys: z.array(localKeySchema),
-  obstructingClaimKeys: z.array(localKeySchema),
-  resultingEventKeys: z.array(localKeySchema),
+  enablingClaims: z.array(draftReferenceSchema),
+  obstructingClaims: z.array(draftReferenceSchema),
+  resultingEvents: z.array(draftReferenceSchema),
   justification: nonBlankString,
 }).strict();
 const claimTransitionDraftSchema = z.object({
-  claimKey: localKeySchema,
+  claim: draftReferenceSchema,
   status: claimStatusSchema,
-  causalEventKey: localKeySchema.optional(),
+  causedByEvent: draftReferenceSchema.optional(),
 }).strict();
 const obligationTransitionDraftSchema = z.object({
-  obligationKey: localKeySchema,
+  obligation: draftReferenceSchema,
   status: z.enum([
     "open", "resolved", "discarded", "pending", "due", "occurred", "prevented", "active", "collapsed",
   ]),
-  causalEventKey: localKeySchema.optional(),
+  causedByEvent: draftReferenceSchema.optional(),
 }).strict();
 
 const addReferenceIssue = (context: z.RefinementCtx, path: (string | number)[], message: string) => {
@@ -346,24 +348,36 @@ const checkDraftTriggerReferences = (
   context: z.RefinementCtx,
   path: (string | number)[],
 ) => {
+  const checkReference = (
+    reference: z.infer<typeof draftReferenceSchema>,
+    knownKeys: Set<string>,
+    referencePath: (string | number)[],
+    message: string,
+  ) => {
+    if (reference.source === "draft" && !knownKeys.has(reference.key)) {
+      addReferenceIssue(context, referencePath, message);
+    }
+  };
   switch (trigger.kind) {
     case "location_entered": {
-      const entity = entityByKey.get(trigger.locationEntityKey);
-      if (!entity || entity.type !== "location") {
-        addReferenceIssue(context, [...path, "locationEntityKey"], "location_entered must reference a declared location key");
+      if (trigger.locationEntity.source === "draft") {
+        const entity = entityByKey.get(trigger.locationEntity.key);
+        if (!entity || entity.type !== "location") {
+          addReferenceIssue(context, [...path, "locationEntity"], "location_entered must reference a declared location key");
+        }
       }
       break;
     }
     case "entities_present":
-      trigger.entityKeys.forEach((key, index) => {
-        if (!entityByKey.has(key)) addReferenceIssue(context, [...path, "entityKeys", index], "Unknown entity key");
+      trigger.entities.forEach((reference, index) => {
+        checkReference(reference, new Set(entityByKey.keys()), [...path, "entities", index], "Unknown entity key");
       });
       break;
     case "claim_changed":
-      if (!claimKeys.has(trigger.claimKey)) addReferenceIssue(context, [...path, "claimKey"], "Unknown claim key");
+      checkReference(trigger.claim, claimKeys, [...path, "claim"], "Unknown claim key");
       break;
     case "event_occurred":
-      if (!eventKeys.has(trigger.eventKey)) addReferenceIssue(context, [...path, "eventKey"], "Unknown event key");
+      checkReference(trigger.event, eventKeys, [...path, "event"], "Unknown event key");
       break;
     default:
       break;
@@ -373,8 +387,8 @@ const checkDraftTriggerReferences = (
 export const acceptedTurnDraftSchema: z.ZodType<AcceptedTurnDraft> = z.object({
   worldId: idSchema,
   branchId: idSchema,
+  expectedHeadTurnId: idSchema.nullable(),
   playerInput: nonBlankString,
-  narration: nonBlankString,
   entities: z.array(entityDraftSchema),
   claims: z.array(claimDraftSchema),
   obligations: z.array(obligationDraftSchema),
@@ -405,32 +419,54 @@ export const acceptedTurnDraftSchema: z.ZodType<AcceptedTurnDraft> = z.object({
   const eventKeys = new Set(eventIndex.keys());
   const claimKeys = new Set(claimByKey.keys());
 
-  const requireEntity = (key: string, path: (string | number)[], locationOnly = false) => {
-    const entity = entityByKey.get(key);
-    if (!entity || (locationOnly && entity.type !== "location")) {
-      addReferenceIssue(context, path, locationOnly ? "Expected a declared location key" : "Unknown entity key");
+  const requireEntity = (
+    reference: z.infer<typeof draftReferenceSchema>,
+    path: (string | number)[],
+    locationOnly = false,
+  ) => {
+    if (reference.source === "draft") {
+      const entity = entityByKey.get(reference.key);
+      if (!entity || (locationOnly && entity.type !== "location")) {
+        addReferenceIssue(context, path, locationOnly ? "Expected a declared location key" : "Unknown entity key");
+      }
     }
   };
-  const requireEvent = (key: string, path: (string | number)[]) => {
-    if (!eventKeys.has(key)) addReferenceIssue(context, path, "Unknown event key");
+  const requireEvent = (reference: z.infer<typeof draftReferenceSchema>, path: (string | number)[]) => {
+    if (reference.source === "draft" && !eventKeys.has(reference.key)) {
+      addReferenceIssue(context, path, "Unknown event key");
+    }
+  };
+  const requireClaim = (reference: z.infer<typeof draftReferenceSchema>, path: (string | number)[]) => {
+    if (reference.source === "draft" && !claimKeys.has(reference.key)) {
+      addReferenceIssue(context, path, "Unknown claim key");
+    }
+  };
+  const requireObligation = (reference: z.infer<typeof draftReferenceSchema>, path: (string | number)[]) => {
+    if (reference.source === "draft" && !obligationByKey.has(reference.key)) {
+      addReferenceIssue(context, path, "Unknown obligation key");
+    }
   };
 
   draft.entities.forEach((entity, index) => {
-    requireEvent(entity.introducedByEventKey, ["entities", index, "introducedByEventKey"]);
-    if (entity.validUntilEventKey) requireEvent(entity.validUntilEventKey, ["entities", index, "validUntilEventKey"]);
+    if (!eventKeys.has(entity.introducedByEventKey)) {
+      addReferenceIssue(context, ["entities", index, "introducedByEventKey"], "Unknown event key");
+    }
+    if (entity.validUntilEventKey && !eventKeys.has(entity.validUntilEventKey)) {
+      addReferenceIssue(context, ["entities", index, "validUntilEventKey"], "Unknown event key");
+    }
   });
   draft.claims.forEach((claim, index) => {
-    claim.subjectEntityKeys.forEach((key, subjectIndex) => requireEntity(key, ["claims", index, "subjectEntityKeys", subjectIndex]));
-    if (claim.holderEntityKey) requireEntity(claim.holderEntityKey, ["claims", index, "holderEntityKey"]);
-    ["sourceEventKey", "learnedByEventKey", "disclosedByEventKey", "validUntilEventKey"].forEach((field) => {
-      const key = claim[field as keyof typeof claim];
-      if (typeof key === "string") requireEvent(key, ["claims", index, field]);
-    });
+    claim.subjectEntities.forEach((reference, subjectIndex) => requireEntity(reference, ["claims", index, "subjectEntities", subjectIndex]));
+    if (claim.holderEntity) requireEntity(claim.holderEntity, ["claims", index, "holderEntity"]);
+    requireEvent(claim.sourceEvent, ["claims", index, "sourceEvent"]);
+    if (claim.learnedByEvent) requireEvent(claim.learnedByEvent, ["claims", index, "learnedByEvent"]);
+    if (claim.disclosedByEvent) requireEvent(claim.disclosedByEvent, ["claims", index, "disclosedByEvent"]);
+    if (claim.validUntilEvent) requireEvent(claim.validUntilEvent, ["claims", index, "validUntilEvent"]);
   });
   draft.obligations.forEach((obligation, index) => {
-    requireEvent(obligation.sourceEventKey, ["obligations", index, "sourceEventKey"]);
-    obligation.participantEntityKeys.forEach((key, participantIndex) => requireEntity(key, ["obligations", index, "participantEntityKeys", participantIndex]));
-    if (obligation.kind === "pressure" && obligation.actorOrForceKey) requireEntity(obligation.actorOrForceKey, ["obligations", index, "actorOrForceKey"]);
+    requireEvent(obligation.sourceEvent, ["obligations", index, "sourceEvent"]);
+    obligation.participantEntities.forEach((reference, participantIndex) => requireEntity(reference, ["obligations", index, "participantEntities", participantIndex]));
+    if (obligation.kind === "pressure" && obligation.actorOrForce) requireEntity(obligation.actorOrForce, ["obligations", index, "actorOrForce"]);
     if (obligation.kind === "scheduled_effect") {
       checkDraftTriggerReferences(obligation.trigger, entityByKey, claimKeys, eventKeys, context, ["obligations", index, "trigger"]);
       obligation.preventionConditions.forEach((condition, conditionIndex) => checkDraftTriggerReferences(condition.trigger, entityByKey, claimKeys, eventKeys, context, ["obligations", index, "preventionConditions", conditionIndex, "trigger"]));
@@ -441,35 +477,31 @@ export const acceptedTurnDraftSchema: z.ZodType<AcceptedTurnDraft> = z.object({
     }
   });
   draft.events.forEach((event, index) => {
-    event.participantEntityKeys.forEach((key, participantIndex) => requireEntity(key, ["events", index, "participantEntityKeys", participantIndex]));
-    if (event.locationEntityKey) requireEntity(event.locationEntityKey, ["events", index, "locationEntityKey"], true);
+    event.participantEntities.forEach((reference, participantIndex) => requireEntity(reference, ["events", index, "participantEntities", participantIndex]));
+    if (event.locationEntity) requireEntity(event.locationEntity, ["events", index, "locationEntity"], true);
   });
   draft.eventLinks.forEach((link, index) => {
-    requireEvent(link.fromEventKey, ["eventLinks", index, "fromEventKey"]);
-    requireEvent(link.toEventKey, ["eventLinks", index, "toEventKey"]);
-    const fromIndex = eventIndex.get(link.fromEventKey);
-    const toIndex = eventIndex.get(link.toEventKey);
+    requireEvent(link.fromEvent, ["eventLinks", index, "fromEvent"]);
+    requireEvent(link.toEvent, ["eventLinks", index, "toEvent"]);
+    const fromIndex = link.fromEvent.source === "draft" ? eventIndex.get(link.fromEvent.key) : undefined;
+    const toIndex = link.toEvent.source === "draft" ? eventIndex.get(link.toEvent.key) : undefined;
     if (fromIndex !== undefined && toIndex !== undefined && toIndex >= fromIndex) {
-      addReferenceIssue(context, ["eventLinks", index, "toEventKey"], "Causal targets must appear before the explained event");
+      addReferenceIssue(context, ["eventLinks", index, "toEvent"], "Causal targets must appear before the explained event");
     }
   });
-  draft.outcome.enablingClaimKeys.forEach((key, index) => {
-    if (!claimKeys.has(key)) addReferenceIssue(context, ["outcome", "enablingClaimKeys", index], "Unknown claim key");
-  });
-  draft.outcome.obstructingClaimKeys.forEach((key, index) => {
-    if (!claimKeys.has(key)) addReferenceIssue(context, ["outcome", "obstructingClaimKeys", index], "Unknown claim key");
-  });
-  draft.outcome.resultingEventKeys.forEach((key, index) => requireEvent(key, ["outcome", "resultingEventKeys", index]));
+  draft.outcome.enablingClaims.forEach((reference, index) => requireClaim(reference, ["outcome", "enablingClaims", index]));
+  draft.outcome.obstructingClaims.forEach((reference, index) => requireClaim(reference, ["outcome", "obstructingClaims", index]));
+  draft.outcome.resultingEvents.forEach((reference, index) => requireEvent(reference, ["outcome", "resultingEvents", index]));
   draft.claimTransitions.forEach((transition, index) => {
-    if (!claimKeys.has(transition.claimKey)) addReferenceIssue(context, ["claimTransitions", index, "claimKey"], "Unknown claim key");
-    if (!transition.causalEventKey) addReferenceIssue(context, ["claimTransitions", index, "causalEventKey"], "Claim transitions require a causal event");
-    else requireEvent(transition.causalEventKey, ["claimTransitions", index, "causalEventKey"]);
+    requireClaim(transition.claim, ["claimTransitions", index, "claim"]);
+    if (!transition.causedByEvent) addReferenceIssue(context, ["claimTransitions", index, "causedByEvent"], "Claim transitions require a causal event");
+    else requireEvent(transition.causedByEvent, ["claimTransitions", index, "causedByEvent"]);
   });
   draft.obligationTransitions.forEach((transition, index) => {
-    const obligation = obligationByKey.get(transition.obligationKey);
-    if (!obligation) addReferenceIssue(context, ["obligationTransitions", index, "obligationKey"], "Unknown obligation key");
-    if (!transition.causalEventKey) addReferenceIssue(context, ["obligationTransitions", index, "causalEventKey"], "Obligation transitions require a causal event");
-    else requireEvent(transition.causalEventKey, ["obligationTransitions", index, "causalEventKey"]);
+    const obligation = transition.obligation.source === "draft" ? obligationByKey.get(transition.obligation.key) : undefined;
+    requireObligation(transition.obligation, ["obligationTransitions", index, "obligation"]);
+    if (!transition.causedByEvent) addReferenceIssue(context, ["obligationTransitions", index, "causedByEvent"], "Obligation transitions require a causal event");
+    else requireEvent(transition.causedByEvent, ["obligationTransitions", index, "causedByEvent"]);
     if (obligation && ![
       ...(obligation.kind === "thread" ? ["open", "resolved", "discarded"] : []),
       ...(obligation.kind === "scheduled_effect" ? ["pending", "due", "occurred", "prevented"] : []),
@@ -481,13 +513,22 @@ export const acceptedTurnDraftSchema: z.ZodType<AcceptedTurnDraft> = z.object({
 });
 
 export const acceptedOperationSchema: z.ZodType<AcceptedOperation> = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("entity_created"), entity: entityRecordSchema }).strict(),
-  z.object({ kind: z.literal("claim_created"), claim: claimRecordSchema }).strict(),
-  z.object({ kind: z.literal("obligation_created"), obligation: obligationRecordSchema }).strict(),
-  z.object({ kind: z.literal("event_created"), event: eventRecordSchema }).strict(),
-  z.object({ kind: z.literal("event_linked"), eventLink: eventLinkRecordSchema }).strict(),
-  z.object({ kind: z.literal("claim_transitioned"), claimId: idSchema, status: claimStatusSchema, causalEventId: idSchema }).strict(),
-  z.object({ kind: z.literal("obligation_transitioned"), obligationId: idSchema, status: z.enum(["open", "resolved", "discarded", "pending", "due", "occurred", "prevented", "active", "collapsed"]), causalEventId: idSchema }).strict(),
+  z.object({ kind: z.literal("put_entity"), entity: entityRecordSchema }).strict(),
+  z.object({ kind: z.literal("put_claim"), claim: claimRecordSchema }).strict(),
+  z.object({
+    kind: z.literal("transition_claim"),
+    claimId: idSchema,
+    status: claimStatusSchema,
+    causedByEventId: idSchema,
+    validUntilEventId: idSchema.optional(),
+  }).strict(),
+  z.object({ kind: z.literal("put_obligation"), obligation: obligationRecordSchema }).strict(),
+  z.object({
+    kind: z.literal("transition_obligation"),
+    obligationId: idSchema,
+    status: z.enum(["open", "resolved", "discarded", "pending", "due", "occurred", "prevented", "active", "collapsed"]),
+    causedByEventId: idSchema,
+  }).strict(),
 ]);
 
 export const committedTurnSchema: z.ZodType<CommittedTurn> = z.object({

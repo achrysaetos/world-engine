@@ -166,8 +166,6 @@ export type EventRecord = {
 };
 
 export type EventLinkRecord = {
-  worldId: string;
-  branchId: string;
   fromEventId: string;
   toEventId: string;
   type: EventLinkType;
@@ -190,6 +188,15 @@ export type EntityLineageDraft =
   | { source: "new" }
   | { source: "existing"; entityId: string };
 
+export type DraftReference =
+  | { source: "draft"; key: string }
+  | { source: "existing"; id: string };
+
+export type EntityReference = DraftReference;
+export type ClaimReference = DraftReference;
+export type EventReference = DraftReference;
+export type ObligationReference = DraftReference;
+
 export type EntityDraft = {
   key: string;
   lineage: EntityLineageDraft;
@@ -205,8 +212,8 @@ export type EntityDraft = {
 export type ClaimDraft = {
   key: string;
   scope: ClaimScope;
-  holderEntityKey?: string | undefined;
-  subjectEntityKeys: string[];
+  holderEntity?: EntityReference | undefined;
+  subjectEntities: EntityReference[];
   relationKey?: string | undefined;
   object?: JsonValue | undefined;
   text: string;
@@ -214,16 +221,16 @@ export type ClaimDraft = {
   confidence?: ClaimConfidence | undefined;
   status: ClaimStatus;
   visibility: Visibility;
-  sourceEventKey: string;
-  learnedByEventKey?: string | undefined;
-  disclosedByEventKey?: string | undefined;
-  validUntilEventKey?: string | undefined;
+  sourceEvent: EventReference;
+  learnedByEvent?: EventReference | undefined;
+  disclosedByEvent?: EventReference | undefined;
+  validUntilEvent?: EventReference | undefined;
 };
 
 export type ObligationDraftEnvelope = {
   key: string;
-  sourceEventKey: string;
-  participantEntityKeys: string[];
+  sourceEvent: EventReference;
+  participantEntities: EntityReference[];
 };
 
 export type ThreadObligationDraft = ObligationDraftEnvelope & {
@@ -247,7 +254,7 @@ export type PressureObligationDraft = ObligationDraftEnvelope & {
   kind: "pressure";
   causalStrength: "process";
   name: string;
-  actorOrForceKey?: string | undefined;
+  actorOrForce?: EntityReference | undefined;
   objective: string;
   stage: number;
   stages: PressureStage[];
@@ -264,32 +271,32 @@ export type ObligationDraft =
 export type EventDraft = {
   key: string;
   summary: string;
-  participantEntityKeys: string[];
-  locationEntityKey?: string | undefined;
+  participantEntities: EntityReference[];
+  locationEntity?: EntityReference | undefined;
 };
 
 export type EventLinkDraft = {
-  fromEventKey: string;
-  toEventKey: string;
+  fromEvent: EventReference;
+  toEvent: EventReference;
   type: EventLinkType;
 };
 
 export type OutcomeDraft = {
   attemptedAction: string;
   resolution: OutcomeResolution;
-  enablingClaimKeys: string[];
-  obstructingClaimKeys: string[];
-  resultingEventKeys: string[];
+  enablingClaims: ClaimReference[];
+  obstructingClaims: ClaimReference[];
+  resultingEvents: EventReference[];
   justification: string;
 };
 
 export type DraftTrigger =
   | { kind: "turn_reached"; turnNumber: number }
   | { kind: "world_time_reached"; timestamp: string }
-  | { kind: "location_entered"; locationEntityKey: string }
-  | { kind: "entities_present"; entityKeys: string[] }
-  | { kind: "claim_changed"; claimKey: string }
-  | { kind: "event_occurred"; eventKey: string };
+  | { kind: "location_entered"; locationEntity: EntityReference }
+  | { kind: "entities_present"; entities: EntityReference[] }
+  | { kind: "claim_changed"; claim: ClaimReference }
+  | { kind: "event_occurred"; event: EventReference };
 
 export type DraftCondition = {
   trigger: DraftTrigger;
@@ -297,25 +304,25 @@ export type DraftCondition = {
 };
 
 export type ClaimTransitionDraft = {
-  claimKey: string;
+  claim: ClaimReference;
   status: ClaimStatus;
-  causalEventKey?: string | undefined;
+  causedByEvent?: EventReference | undefined;
 };
 
 export type ObligationTransitionDraft = {
-  obligationKey: string;
+  obligation: ObligationReference;
   status:
     | ThreadObligation["status"]
     | ScheduledEffectObligation["status"]
     | PressureObligation["status"];
-  causalEventKey?: string | undefined;
+  causedByEvent?: EventReference | undefined;
 };
 
 export type AcceptedTurnDraft = {
   worldId: string;
   branchId: string;
+  expectedHeadTurnId: string | null;
   playerInput: string;
-  narration: string;
   entities: EntityDraft[];
   claims: ClaimDraft[];
   obligations: ObligationDraft[];
@@ -327,17 +334,21 @@ export type AcceptedTurnDraft = {
 };
 
 export type AcceptedOperation =
-  | { kind: "entity_created"; entity: EntityRecord }
-  | { kind: "claim_created"; claim: ClaimRecord }
-  | { kind: "obligation_created"; obligation: ObligationRecord }
-  | { kind: "event_created"; event: EventRecord }
-  | { kind: "event_linked"; eventLink: EventLinkRecord }
-  | { kind: "claim_transitioned"; claimId: string; status: ClaimStatus; causalEventId: string }
+  | { kind: "put_entity"; entity: EntityRecord }
+  | { kind: "put_claim"; claim: ClaimRecord }
   | {
-      kind: "obligation_transitioned";
+      kind: "transition_claim";
+      claimId: string;
+      status: ClaimStatus;
+      causedByEventId: string;
+      validUntilEventId?: string | undefined;
+    }
+  | { kind: "put_obligation"; obligation: ObligationRecord }
+  | {
+      kind: "transition_obligation";
       obligationId: string;
       status: ObligationTransitionDraft["status"];
-      causalEventId: string;
+      causedByEventId: string;
     };
 
 export type CommittedTurn = {

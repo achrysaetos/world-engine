@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { acceptedTurnDraftSchema } from "../../src/kernel/schemas.js";
+import {
+  acceptedOperationSchema,
+  acceptedTurnDraftSchema,
+  eventLinkRecordSchema,
+} from "../../src/kernel/schemas.js";
 
 type DraftFixture = {
   worldId: string;
   branchId: string;
+  expectedHeadTurnId: string | null;
   playerInput: string;
-  narration: string;
   entities: Array<Record<string, unknown>>;
   claims: Array<Record<string, unknown>>;
   obligations: Array<Record<string, unknown>>;
@@ -19,8 +23,8 @@ type DraftFixture = {
 const validDraft = (): DraftFixture => ({
   worldId: "world-1",
   branchId: "branch-1",
+  expectedHeadTurnId: "turn-1",
   playerInput: "I open the archive door.",
-  narration: "The archive door opens at last.",
   entities: [
     {
       key: "mara",
@@ -36,14 +40,14 @@ const validDraft = (): DraftFixture => ({
     {
       key: "claim-unlocked",
       scope: "world",
-      subjectEntityKeys: ["mara"],
+      subjectEntities: [{ source: "draft", key: "mara" }],
       relationKey: "door_state",
       object: "unlocked",
       text: "Mara unlocked the archive door.",
       stance: "accepts",
       status: "confirmed",
       visibility: "player_known",
-      sourceEventKey: "event-opened",
+      sourceEvent: { source: "draft", key: "event-opened" },
     },
   ],
   obligations: [
@@ -52,8 +56,8 @@ const validDraft = (): DraftFixture => ({
       kind: "thread",
       causalStrength: "optional",
       description: "Mara's warning may matter later.",
-      sourceEventKey: "event-opened",
-      participantEntityKeys: ["mara"],
+      sourceEvent: { source: "draft", key: "event-opened" },
+      participantEntities: [{ source: "draft", key: "mara" }],
       status: "open",
       salience: "medium",
     },
@@ -62,16 +66,16 @@ const validDraft = (): DraftFixture => ({
     {
       key: "event-opened",
       summary: "Mara opened the archive door.",
-      participantEntityKeys: ["mara"],
+      participantEntities: [{ source: "draft", key: "mara" }],
     },
   ],
   eventLinks: [],
   outcome: {
     attemptedAction: "Open the archive door.",
     resolution: "succeeds",
-    enablingClaimKeys: ["claim-unlocked"],
-    obstructingClaimKeys: [],
-    resultingEventKeys: ["event-opened"],
+    enablingClaims: [{ source: "draft", key: "claim-unlocked" }],
+    obstructingClaims: [],
+    resultingEvents: [{ source: "draft", key: "event-opened" }],
     justification: "The door was already unlocked.",
   },
   claimTransitions: [],
@@ -83,6 +87,7 @@ describe("acceptedTurnDraftSchema", () => {
     expect(acceptedTurnDraftSchema.parse(validDraft())).toMatchObject({
       worldId: "world-1",
       branchId: "branch-1",
+      expectedHeadTurnId: "turn-1",
       playerInput: "I open the archive door.",
     });
   });
@@ -106,11 +111,11 @@ describe("acceptedTurnDraftSchema", () => {
     }));
     draft.claims[0] = {
       ...draft.claims[0],
-      subjectEntityKeys: ["entity-0"],
+      subjectEntities: [{ source: "draft", key: "entity-0" }],
     };
     draft.events[0] = {
       ...draft.events[0],
-      participantEntityKeys: ["entity-0"],
+      participantEntities: [{ source: "draft", key: "entity-0" }],
     };
     draft.obligations = [
       {
@@ -118,8 +123,8 @@ describe("acceptedTurnDraftSchema", () => {
         kind: "thread",
         causalStrength: "optional",
         description: "A rumor remains unresolved.",
-        sourceEventKey: "event-opened",
-        participantEntityKeys: [],
+        sourceEvent: { source: "draft", key: "event-opened" },
+        participantEntities: [],
         status: "open",
         salience: "low",
       },
@@ -128,8 +133,8 @@ describe("acceptedTurnDraftSchema", () => {
         kind: "scheduled_effect",
         causalStrength: "committed",
         description: "The door will seal at turn three.",
-        sourceEventKey: "event-opened",
-        participantEntityKeys: [],
+        sourceEvent: { source: "draft", key: "event-opened" },
+        participantEntities: [],
         status: "pending",
         trigger: { kind: "turn_reached", turnNumber: 3 },
         preventionConditions: [],
@@ -150,8 +155,8 @@ describe("acceptedTurnDraftSchema", () => {
         ],
         advancementConditions: [],
         preventionConditions: [],
-        sourceEventKey: "event-opened",
-        participantEntityKeys: [],
+        sourceEvent: { source: "draft", key: "event-opened" },
+        participantEntities: [],
         status: "active",
       },
     ];
@@ -164,7 +169,7 @@ describe("acceptedTurnDraftSchema", () => {
     belief.claims[0] = {
       ...belief.claims[0],
       scope: "belief",
-      holderEntityKey: "mara",
+      holderEntity: { source: "draft", key: "mara" },
     };
     expect(acceptedTurnDraftSchema.safeParse(belief).success).toBe(true);
 
@@ -175,7 +180,7 @@ describe("acceptedTurnDraftSchema", () => {
     const worldWithHolder = validDraft();
     worldWithHolder.claims[0] = {
       ...worldWithHolder.claims[0],
-      holderEntityKey: "mara",
+      holderEntity: { source: "draft", key: "mara" },
     };
     expect(acceptedTurnDraftSchema.safeParse(worldWithHolder).success).toBe(false);
   });
@@ -194,8 +199,8 @@ describe("acceptedTurnDraftSchema", () => {
       kind: "scheduled_effect",
       causalStrength: "committed",
       description: "The door will seal.",
-      sourceEventKey: "event-opened",
-      participantEntityKeys: [],
+      sourceEvent: { source: "draft", key: "event-opened" },
+      participantEntities: [],
       status: "open",
       trigger: { kind: "turn_reached", turnNumber: 3 },
       preventionConditions: [],
@@ -213,8 +218,8 @@ describe("acceptedTurnDraftSchema", () => {
       stages: [],
       advancementConditions: [],
       preventionConditions: [],
-      sourceEventKey: "event-opened",
-      participantEntityKeys: [],
+      sourceEvent: { source: "draft", key: "event-opened" },
+      participantEntities: [],
       status: "due",
     };
     expect(acceptedTurnDraftSchema.safeParse(invalidPressure).success).toBe(false);
@@ -251,7 +256,7 @@ describe("acceptedTurnDraftSchema", () => {
     expect(acceptedTurnDraftSchema.safeParse(unknownEvent).success).toBe(false);
 
     const badOutcome = validDraft();
-    badOutcome.outcome.resultingEventKeys = ["event-missing"];
+    badOutcome.outcome.resultingEvents = [{ source: "draft", key: "event-missing" }];
     expect(acceptedTurnDraftSchema.safeParse(badOutcome).success).toBe(false);
   });
 
@@ -264,10 +269,10 @@ describe("acceptedTurnDraftSchema", () => {
   it("requires transitions to cite a causal event", () => {
     const draft = validDraft();
     draft.claimTransitions = [
-      { claimKey: "claim-unlocked", status: "invalidated" },
+      { claim: { source: "draft", key: "claim-unlocked" }, status: "invalidated" },
     ];
     draft.obligationTransitions = [
-      { obligationKey: "thread-rumor", status: "resolved" },
+      { obligation: { source: "draft", key: "thread-rumor" }, status: "resolved" },
     ];
 
     expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(false);
@@ -278,16 +283,150 @@ describe("acceptedTurnDraftSchema", () => {
     draft.events.push({
       key: "event-closed",
       summary: "The archive door closes.",
-      participantEntityKeys: ["mara"],
+      participantEntities: [{ source: "draft", key: "mara" }],
     });
     draft.eventLinks = [
       {
-        fromEventKey: "event-opened",
-        toEventKey: "event-closed",
+        fromEvent: { source: "draft", key: "event-opened" },
+        toEvent: { source: "draft", key: "event-closed" },
         type: "caused_by",
       },
     ];
 
     expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("accepts existing references without checking database visibility", () => {
+    const draft = validDraft();
+    draft.claims[0] = {
+      ...draft.claims[0],
+      subjectEntities: [{ source: "existing", id: "entity-prior" }],
+      sourceEvent: { source: "existing", id: "event-prior" },
+    };
+    draft.obligations[0] = {
+      key: "effect-prior",
+      kind: "scheduled_effect",
+      causalStrength: "committed",
+      description: "A prior effect remains pending.",
+      sourceEvent: { source: "existing", id: "event-prior" },
+      participantEntities: [{ source: "existing", id: "entity-prior" }],
+      status: "pending",
+      trigger: {
+        kind: "location_entered",
+        locationEntity: { source: "existing", id: "location-prior" },
+      },
+      preventionConditions: [{
+        trigger: { kind: "event_occurred", event: { source: "existing", id: "event-prior" } },
+        polarity: "is_false",
+      }],
+    };
+    draft.obligations.push({
+      key: "pressure-prior",
+      kind: "pressure",
+      causalStrength: "process",
+      name: "Prior pressure",
+      objective: "Advance prior plans.",
+      stage: 0,
+      stages: [{ description: "The pressure rises.", signals: [], consequences: [] }],
+      advancementConditions: [{
+        trigger: { kind: "claim_changed", claim: { source: "existing", id: "claim-prior" } },
+        polarity: "is_true",
+      }, {
+        trigger: { kind: "entities_present", entities: [{ source: "existing", id: "entity-prior" }] },
+        polarity: "is_true",
+      }],
+      preventionConditions: [],
+      sourceEvent: { source: "existing", id: "event-prior" },
+      participantEntities: [],
+      status: "active",
+    });
+    draft.events[0] = {
+      ...draft.events[0],
+      participantEntities: [{ source: "existing", id: "entity-prior" }],
+      locationEntity: { source: "existing", id: "location-prior" },
+    };
+    draft.outcome = {
+      ...draft.outcome,
+      enablingClaims: [{ source: "existing", id: "claim-prior" }],
+      resultingEvents: [{ source: "existing", id: "event-prior" }],
+    };
+    draft.claimTransitions = [{
+      claim: { source: "existing", id: "claim-prior" },
+      status: "confirmed",
+      causedByEvent: { source: "existing", id: "event-prior" },
+    }];
+    draft.obligationTransitions = [{
+      obligation: { source: "existing", id: "obligation-prior" },
+      status: "resolved",
+      causedByEvent: { source: "existing", id: "event-prior" },
+    }];
+    draft.eventLinks = [{
+      fromEvent: { source: "existing", id: "event-current" },
+      toEvent: { source: "existing", id: "event-prior" },
+      type: "caused_by",
+    }];
+
+    expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(true);
+  });
+
+  it("rejects draft references that point at the wrong record kind", () => {
+    const draft = validDraft();
+    draft.claims[0] = {
+      ...draft.claims[0],
+      subjectEntities: [{ source: "draft", key: "event-opened" }],
+    };
+
+    expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(false);
+  });
+
+  it("requires the expected head and rejects narration on accepted drafts", () => {
+    const { expectedHeadTurnId: _expectedHeadTurnId, ...missingHead } = validDraft();
+    expect(acceptedTurnDraftSchema.safeParse(missingHead).success).toBe(false);
+
+    const withNarration = { ...validDraft(), narration: "Unrequested field." };
+    expect(acceptedTurnDraftSchema.safeParse(withNarration).success).toBe(false);
+
+    expect(acceptedTurnDraftSchema.safeParse({
+      ...validDraft(),
+      expectedHeadTurnId: null,
+    }).success).toBe(true);
+  });
+
+  it("uses the compact event-link and accepted-operation record shapes", () => {
+    expect(eventLinkRecordSchema.safeParse({
+      fromEventId: "event-2",
+      toEventId: "event-1",
+      type: "caused_by",
+    }).success).toBe(true);
+    expect(eventLinkRecordSchema.safeParse({
+      worldId: "world-1",
+      fromEventId: "event-2",
+      toEventId: "event-1",
+      type: "caused_by",
+    }).success).toBe(false);
+    expect(acceptedOperationSchema.safeParse({
+      kind: "put_entity",
+      entity: {
+        id: "entity-1",
+        lineageId: "lineage-1",
+        worldId: "world-1",
+        branchId: "branch-1",
+        type: "character",
+        aliases: [],
+        status: "stub",
+        introducedByEventId: "event-1",
+      },
+    }).success).toBe(true);
+    expect(acceptedOperationSchema.safeParse({
+      kind: "transition_claim",
+      claimId: "claim-1",
+      status: "invalidated",
+      causedByEventId: "event-2",
+      validUntilEventId: "event-2",
+    }).success).toBe(true);
+    expect(acceptedOperationSchema.safeParse({
+      kind: "event_created",
+      event: {},
+    }).success).toBe(false);
   });
 });
