@@ -28,6 +28,9 @@ export type ResponsesGateway = {
   }): Promise<ResponsesResult>;
 };
 
+export const OPENAI_REQUEST_TIMEOUT_MS = 14_000;
+export const OPENAI_MAX_RETRIES = 0;
+
 export class OpenAIModelClient implements ModelClient {
   constructor(
     private readonly gateway: ResponsesGateway,
@@ -45,7 +48,11 @@ export class OpenAIModelClient implements ModelClient {
       throw new Error("WORLD_ENGINE_MODEL is required");
     }
 
-    const client = new OpenAI({ apiKey });
+    const client = new OpenAI({
+      apiKey,
+      timeout: OPENAI_REQUEST_TIMEOUT_MS,
+      maxRetries: OPENAI_MAX_RETRIES,
+    });
     return new OpenAIModelClient(
       client.responses as unknown as ResponsesGateway,
       model,

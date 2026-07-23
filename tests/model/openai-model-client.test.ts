@@ -98,4 +98,17 @@ describe("OpenAIModelClient", () => {
       OpenAIModelClient.fromEnv({ OPENAI_API_KEY: "test" }),
     ).toThrow("WORLD_ENGINE_MODEL is required");
   });
+
+  it("bounds the OpenAI transport timeout and disables SDK retries", () => {
+    const client = OpenAIModelClient.fromEnv({
+      OPENAI_API_KEY: "test-key",
+      WORLD_ENGINE_MODEL: "test-model",
+    });
+    const gateway = client as unknown as {
+      gateway: { _client: { timeout: number; maxRetries: number } };
+    };
+
+    expect(gateway.gateway._client.timeout).toBe(14_000);
+    expect(gateway.gateway._client.maxRetries).toBe(0);
+  });
 });

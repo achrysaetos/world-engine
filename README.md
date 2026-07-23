@@ -53,6 +53,9 @@ resume are planned for Milestone 5. This loop defaults to `gpt-5.6-luna`; set
 model call, with at most one bounded repair when the initial response fails
 validation.
 
+Model transport calls fail closed before 15 seconds and the OpenAI SDK does
+not retry them; the bounded structured repair remains application-managed.
+
 ## Inspect the compact ledger
 
 The Milestone 2 SQLite ledger defaults to `.world-engine/kernel.sqlite`.
