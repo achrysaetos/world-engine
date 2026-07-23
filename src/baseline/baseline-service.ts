@@ -67,4 +67,21 @@ export class BaselineService {
     await this.store.save(updated);
     return updated;
   }
+
+  async complete(runId: string): Promise<BaselineRun> {
+    const run = await this.store.load(runId);
+    if (run.evaluation && run.turns.length !== run.evaluation.horizon) {
+      throw new Error(
+        `Run ${runId} has ${run.turns.length} of ${run.evaluation.horizon} evaluation turns`,
+      );
+    }
+
+    const completed: BaselineRun = {
+      ...run,
+      status: "completed",
+      updatedAt: this.now().toISOString(),
+    };
+    await this.store.save(completed);
+    return completed;
+  }
 }

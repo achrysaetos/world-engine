@@ -71,4 +71,24 @@ describe("BaselineService", () => {
     );
     expect(await store.load(started.id)).toEqual(started);
   });
+
+  it("does not complete an evaluation before its horizon", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "baseline-service-"));
+    const store = new FileRunStore(directory);
+    const service = new BaselineService(
+      new ScriptedModelClient(["Mara nods."]),
+      store,
+      () => "run-fixed",
+    );
+    const seed = await loadWorldSeed("src/worlds/salt-archive.json");
+    const started = await service.start(seed, {
+      objective: "Investigate Vault Nine.",
+      horizon: 2,
+    });
+
+    await expect(service.complete(started.id)).rejects.toThrow(
+      "Run run-fixed has 0 of 2 evaluation turns",
+    );
+    expect((await store.load(started.id)).status).toBe("active");
+  });
 });
