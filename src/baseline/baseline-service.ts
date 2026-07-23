@@ -1,0 +1,70 @@
+import { randomUUID } from "node:crypto";
+import type { WorldSeed } from "../domain/world-seed.js";
+import type { ModelClient } from "../model/model-client.js";
+import { FileRunStore } from "./file-run-store.js";
+import { generateBaselineTurn } from "./generate-baseline-turn.js";
+import type { BaselineRun, RunEvaluationContext } from "./types.js";
+
+export class BaselineService {
+  constructor(
+    private readonly client: ModelClient,
+    private readonly store: FileRunStore,
+    private readonly createId: () => string = randomUUID,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  async start(
+    seed: WorldSeed,
+    evaluation?: RunEvaluationContext,
+  ): Promise<BaselineRun> {
+    const timestamp = this.now().toISOString();
+    const run: BaselineRun = {
+      schemaVersion: 1,
+      id: this.createId(),
+      engine: "baseline",
+      promptVersion: "baseline-v1",
+      worldSeedId: seed.id,
+      worldSeedVersion: seed.version,
+      worldTitle: seed.title,
+      opening: seed.opening,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      status: "active",
+      turns: [],
+      ...(evaluation ? { evaluation } : {}),
+    };
+    await this.store.create(run);
+    return run;
+  }
+
+  async play(
+    runId: string,
+    seed: WorldSeed,
+    playerInput: string,
+  ): Promise<BaselineRun> {
+    const run = await this.store.load(runId);
+    if (run.worldSeedId !== seed.id) {
+      throw new Error(`Run ${runId} uses ${run.worldSeedId}, not ${seed.id}`);
+    }
+
+    const generated = await generateBaselineTurn(
+      this.client,
+      seed,
+      run.turns,
+      playerInput,
+    );
+    const updated: BaselineRun = {
+      ...run,
+      updatedAt: this.now().toISOString(),
+      turns: [
+        ...run.turns,
+        {
+          index: run.turns.length + 1,
+          ...generated,
+        },
+      ],
+    };
+    await this.store.save(updated);
+    return updated;
+  }
+}
