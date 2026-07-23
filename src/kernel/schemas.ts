@@ -211,8 +211,12 @@ const entityLineageDraftSchema = z.discriminatedUnion("source", [
   z.object({ source: z.literal("new") }).strict(),
   z.object({ source: z.literal("existing"), entityId: idSchema }).strict(),
 ]);
+const draftOnlyReferenceSchema = z.object({
+  source: z.literal("draft"),
+  key: localKeySchema,
+}).strict();
 const draftReferenceSchema = z.discriminatedUnion("source", [
-  z.object({ source: z.literal("draft"), key: localKeySchema }).strict(),
+  draftOnlyReferenceSchema,
   z.object({ source: z.literal("existing"), id: idSchema }).strict(),
 ]);
 const draftTriggerSchema = z.discriminatedUnion("kind", [
@@ -311,7 +315,7 @@ const eventDraftSchema = z.object({
   locationEntity: draftReferenceSchema.optional(),
 }).strict();
 const eventLinkDraftSchema = z.object({
-  fromEvent: draftReferenceSchema,
+  fromEvent: draftOnlyReferenceSchema,
   toEvent: draftReferenceSchema,
   type: eventLinkTypeSchema,
 }).strict();
@@ -320,7 +324,7 @@ const outcomeDraftSchema = z.object({
   resolution: outcomeResolutionSchema,
   enablingClaims: z.array(draftReferenceSchema),
   obstructingClaims: z.array(draftReferenceSchema),
-  resultingEvents: z.array(draftReferenceSchema),
+  resultingEvents: z.array(draftOnlyReferenceSchema),
   justification: nonBlankString,
 }).strict();
 const claimTransitionDraftSchema = z.object({

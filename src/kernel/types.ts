@@ -188,8 +188,10 @@ export type EntityLineageDraft =
   | { source: "new" }
   | { source: "existing"; entityId: string };
 
+export type DraftOnlyReference = { source: "draft"; key: string };
+
 export type DraftReference =
-  | { source: "draft"; key: string }
+  | DraftOnlyReference
   | { source: "existing"; id: string };
 
 export type EntityReference = DraftReference;
@@ -276,7 +278,7 @@ export type EventDraft = {
 };
 
 export type EventLinkDraft = {
-  fromEvent: EventReference;
+  fromEvent: DraftOnlyReference;
   toEvent: EventReference;
   type: EventLinkType;
 };
@@ -286,7 +288,7 @@ export type OutcomeDraft = {
   resolution: OutcomeResolution;
   enablingClaims: ClaimReference[];
   obstructingClaims: ClaimReference[];
-  resultingEvents: EventReference[];
+  resultingEvents: DraftOnlyReference[];
   justification: string;
 };
 

@@ -248,8 +248,8 @@ describe("acceptedTurnDraftSchema", () => {
     const unknownEvent = validDraft();
     unknownEvent.eventLinks = [
       {
-        fromEventKey: "event-opened",
-        toEventKey: "event-missing",
+        fromEvent: { source: "draft", key: "event-missing" },
+        toEvent: { source: "draft", key: "event-opened" },
         type: "caused_by",
       },
     ];
@@ -348,7 +348,6 @@ describe("acceptedTurnDraftSchema", () => {
     draft.outcome = {
       ...draft.outcome,
       enablingClaims: [{ source: "existing", id: "claim-prior" }],
-      resultingEvents: [{ source: "existing", id: "event-prior" }],
     };
     draft.claimTransitions = [{
       claim: { source: "existing", id: "claim-prior" },
@@ -360,13 +359,22 @@ describe("acceptedTurnDraftSchema", () => {
       status: "resolved",
       causedByEvent: { source: "existing", id: "event-prior" },
     }];
+    expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(true);
+  });
+
+  it("rejects existing references when creating event links and outcomes", () => {
+    const draft = validDraft();
     draft.eventLinks = [{
       fromEvent: { source: "existing", id: "event-current" },
       toEvent: { source: "existing", id: "event-prior" },
       type: "caused_by",
     }];
+    draft.outcome = {
+      ...draft.outcome,
+      resultingEvents: [{ source: "existing", id: "event-prior" }],
+    };
 
-    expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(true);
+    expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(false);
   });
 
   it("rejects draft references that point at the wrong record kind", () => {
