@@ -3,6 +3,8 @@ import type {
   AcceptedOperation,
   AcceptedTurnDraft,
   AcceptedTurnRecord,
+  BranchCommitContext,
+  BranchCommitContextInput,
   BranchInspection,
   BranchRecord,
   ClaimRecord,
@@ -92,6 +94,16 @@ export const branchRecordSchema: z.ZodType<BranchRecord> = z.object({
   parentBranchId: idSchema.optional(),
   forkedFromTurnId: idSchema.optional(),
   createdAt: nonBlankString,
+}).strict();
+
+export const branchCommitContextInputSchema: z.ZodType<BranchCommitContextInput> = z.object({
+  worldId: idSchema,
+  branchId: idSchema,
+}).strict();
+
+export const branchCommitContextSchema: z.ZodType<BranchCommitContext> = z.object({
+  headTurnId: idSchema.nullable(),
+  nextOrdinal: z.number().int().min(1),
 }).strict();
 
 export const forkBranchInputSchema: z.ZodType<ForkBranchInput> = z.object({

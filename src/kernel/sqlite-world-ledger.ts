@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import {
   acceptedTurnRecordSchema,
   acceptedTurnDraftSchema,
+  branchCommitContextInputSchema,
+  branchCommitContextSchema,
   branchRecordSchema,
   committedTurnSchema,
   createWorldInputSchema,
@@ -28,6 +30,8 @@ import {
 import { inspectBranch as buildBranchInspection } from "./inspect-branch.js";
 import type {
   AcceptedTurnDraft,
+  BranchCommitContext,
+  BranchCommitContextInput,
   BranchInspection,
   BranchRecord,
   CommittedTurn,
@@ -437,6 +441,31 @@ export class SqliteWorldLedger {
     ).get(branchId) as BranchRow | undefined;
 
     return row ? this.parseBranch(row) : undefined;
+  }
+
+  getBranchCommitContext(
+    input: BranchCommitContextInput,
+  ): BranchCommitContext {
+    const validatedInput = branchCommitContextInputSchema.parse(input);
+    const world = this.getWorld(validatedInput.worldId);
+    if (!world) {
+      throw new Error(`World ${validatedInput.worldId} does not exist`);
+    }
+    const branch = this.getBranch(validatedInput.branchId);
+    if (!branch) {
+      throw new Error(`Branch ${validatedInput.branchId} does not exist`);
+    }
+    if (branch.worldId !== world.id) {
+      throw new Error(
+        `Branch ${branch.id} belongs to world ${branch.worldId}, expected ${world.id}`,
+      );
+    }
+
+    const head = this.readHeadTurn(branch.id);
+    return branchCommitContextSchema.parse({
+      headTurnId: head?.id ?? null,
+      nextOrdinal: (head?.ordinal ?? 0) + 1,
+    });
   }
 
   getBranchLineage(worldId: string, branchId: string): BranchRecord[] {

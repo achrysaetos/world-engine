@@ -78,6 +78,16 @@ export type BranchRecord = {
   createdAt: string;
 };
 
+export type BranchCommitContextInput = {
+  worldId: string;
+  branchId: string;
+};
+
+export type BranchCommitContext = {
+  headTurnId: string | null;
+  nextOrdinal: number;
+};
+
 export type ForkBranchInput = {
   worldId: string;
   sourceBranchId: string;
