@@ -211,12 +211,147 @@ const createFixture = () => {
   };
 };
 
+const createSiblingReferenceFixture = () => {
+  const fixture = createFixture();
+  const { ledger, created, first } = fixture;
+  const sibling = ledger.forkBranch({
+    worldId: created.world.id,
+    sourceBranchId: created.rootBranch.id,
+    throughTurnId: first.turn.id,
+    name: "sibling",
+  });
+  const child = ledger.forkBranch({
+    worldId: created.world.id,
+    sourceBranchId: created.rootBranch.id,
+    throughTurnId: first.turn.id,
+    name: "child",
+  });
+
+  const siblingDraft = emptyDraft(
+    created.world.id,
+    sibling.id,
+    null,
+    "I meet Sera on the sibling path.",
+  );
+  siblingDraft.events = [{
+    key: "sera-arrives",
+    summary: "Sera arrives on the sibling path.",
+    participantEntities: [{ source: "draft", key: "sera" }],
+  }];
+  siblingDraft.entities = [{
+    key: "sera",
+    lineage: { source: "new" },
+    type: "character",
+    canonicalName: "Sera",
+    aliases: [],
+    status: "materialized",
+    introducedByEventKey: "sera-arrives",
+  }];
+  siblingDraft.claims = [{
+    key: "sera-knows-path",
+    scope: "world",
+    subjectEntities: [{ source: "draft", key: "sera" }],
+    text: "Sera knows the sibling path.",
+    stance: "accepts",
+    status: "confirmed",
+    visibility: "player_known",
+    sourceEvent: { source: "draft", key: "sera-arrives" },
+  }];
+  siblingDraft.outcome.resultingEvents = [{
+    source: "draft",
+    key: "sera-arrives",
+  }];
+  const siblingTurn = ledger.commitAcceptedTurn(siblingDraft);
+
+  const childDraft = emptyDraft(
+    created.world.id,
+    child.id,
+    null,
+    "I continue down the child path.",
+  );
+  childDraft.events = [{
+    key: "child-path-entered",
+    summary: "The child path is entered.",
+    participantEntities: [{
+      source: "existing",
+      id: first.entities[0]!.id,
+    }],
+  }];
+  childDraft.claims = [{
+    key: "child-path-open",
+    scope: "world",
+    subjectEntities: [{
+      source: "existing",
+      id: first.entities[0]!.id,
+    }],
+    text: "The child path remains open.",
+    stance: "accepts",
+    status: "confirmed",
+    visibility: "player_known",
+    sourceEvent: { source: "draft", key: "child-path-entered" },
+  }];
+  childDraft.outcome.enablingClaims = [{
+    source: "draft",
+    key: "child-path-open",
+  }];
+  childDraft.outcome.resultingEvents = [{
+    source: "draft",
+    key: "child-path-entered",
+  }];
+  const childTurn = ledger.commitAcceptedTurn(childDraft);
+
+  return {
+    ...fixture,
+    sibling,
+    siblingTurn,
+    child,
+    childTurn,
+  };
+};
+
 const asStoredTurn = (committed: CommittedTurn): StoredAcceptedTurn => ({
   turn: committed.turn,
   events: committed.events,
   eventLinks: committed.eventLinks,
   outcome: committed.outcome,
 });
+
+const requireOperation = (
+  stored: StoredAcceptedTurn,
+  kind: AcceptedOperation["kind"],
+): AcceptedOperation => {
+  const operation = stored.turn.acceptedOperations.find((candidate) =>
+    candidate.kind === kind);
+  if (!operation) {
+    throw new Error(`Expected fixture turn to contain ${kind}`);
+  }
+  return operation;
+};
+
+const expectReplayCorruption = (
+  replay: () => unknown,
+  turnId: string,
+  reason: RegExp,
+) => {
+  let replayError: unknown;
+  try {
+    replay();
+  } catch (error) {
+    replayError = error;
+  }
+
+  expect(replayError).toBeInstanceOf(Error);
+  expect((replayError as Error).message).toMatch(
+    new RegExp(`Corrupt stored turn ${turnId}`, "i"),
+  );
+  expect((replayError as Error).message).toMatch(reason);
+  expect((replayError as Error & { cause?: unknown }).cause).toBeInstanceOf(
+    Error,
+  );
+  expect(
+    ((replayError as Error & { cause: Error }).cause).message,
+  ).toMatch(reason);
+};
 
 describe("root accepted-turn reconstruction", () => {
   it("replays deterministic effective state and preserves ordered immutable provenance", () => {
@@ -538,9 +673,380 @@ describe("root accepted-turn reconstruction", () => {
     })).toThrow(new RegExp(`corrupt stored turn ${third.turn.id}`, "i"));
     reconstructionLedger.close();
   });
+
+  type SiblingReferenceCase = {
+    name: string;
+    mutate: (
+      database: DatabaseSync,
+      fixture: ReturnType<typeof createSiblingReferenceFixture>,
+    ) => void;
+    reason: RegExp;
+  };
+
+  const siblingReferenceCases: SiblingReferenceCase[] = [
+    {
+      name: "entity",
+      mutate: (database, fixture) => {
+        database.prepare(
+          "UPDATE events SET participant_ids_json = ? WHERE id = ?",
+        ).run(
+          JSON.stringify([fixture.siblingTurn.entities[0]!.id]),
+          fixture.childTurn.events[0]!.id,
+        );
+      },
+      reason: /participantIds.*visible entity/i,
+    },
+    {
+      name: "event",
+      mutate: (database, fixture) => {
+        const operations = structuredClone(
+          fixture.childTurn.turn.acceptedOperations,
+        );
+        const operation = operations.find(({ kind }) => kind === "put_claim");
+        if (!operation || operation.kind !== "put_claim") {
+          throw new Error("Expected a child claim");
+        }
+        operation.claim.sourceEventId = fixture.siblingTurn.events[0]!.id;
+        database.prepare(
+          "UPDATE turns SET accepted_operations_json = ? WHERE id = ?",
+        ).run(JSON.stringify(operations), fixture.childTurn.turn.id);
+      },
+      reason: /sourceEventId.*visible event/i,
+    },
+    {
+      name: "claim",
+      mutate: (database, fixture) => {
+        database.prepare(
+          "UPDATE outcomes SET enabling_claim_ids_json = ? WHERE turn_id = ?",
+        ).run(
+          JSON.stringify([fixture.siblingTurn.claims[0]!.id]),
+          fixture.childTurn.turn.id,
+        );
+      },
+      reason: /enablingClaimIds.*visible claim/i,
+    },
+  ];
+
+  it.each(siblingReferenceCases)(
+    "rejects a sibling-only $name relationship on a child branch",
+    ({ mutate, reason }) => {
+      const fixture = createSiblingReferenceFixture();
+      fixture.ledger.close();
+      const database = new DatabaseSync(fixture.path);
+      database.exec("PRAGMA foreign_keys = OFF");
+      mutate(database, fixture);
+      database.close();
+
+      const corruptLedger = new SqliteWorldLedger(fixture.path);
+      expectReplayCorruption(
+        () => corruptLedger.reconstruct({
+          worldId: fixture.created.world.id,
+          branchId: fixture.child.id,
+        }),
+        fixture.childTurn.turn.id,
+        reason,
+      );
+      corruptLedger.close();
+    },
+  );
 });
 
 describe("replayAcceptedTurns", () => {
+  type CorruptionCase = {
+    name: string;
+    owningTurn: "first" | "second" | "third";
+    mutate: (stored: StoredAcceptedTurn) => void;
+    reason: RegExp;
+  };
+
+  const corruptionCases: CorruptionCase[] = [
+    {
+      name: "an event participant that is not a visible entity",
+      owningTurn: "first",
+      mutate: (stored) => {
+        stored.events[0] = {
+          ...stored.events[0]!,
+          participantIds: ["missing-entity"],
+        };
+      },
+      reason: /event .*participantIds.*missing-entity.*visible entity/i,
+    },
+    {
+      name: "an event location that is not a visible entity",
+      owningTurn: "first",
+      mutate: (stored) => {
+        stored.events[0] = {
+          ...stored.events[0]!,
+          locationId: "missing-location",
+        };
+      },
+      reason: /event .*locationId.*missing-location.*visible entity/i,
+    },
+    {
+      name: "an entity introduction outside its owning turn",
+      owningTurn: "first",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_entity");
+        if (operation.kind !== "put_entity") throw new Error("unreachable");
+        operation.entity = {
+          ...operation.entity,
+          introducedByEventId: "missing-event",
+        };
+      },
+      reason: /entity .*introducedByEventId.*missing-event.*owning turn/i,
+    },
+    {
+      name: "an entity validity event outside its owning turn",
+      owningTurn: "first",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_entity");
+        if (operation.kind !== "put_entity") throw new Error("unreachable");
+        operation.entity = {
+          ...operation.entity,
+          validUntilEventId: "missing-event",
+        };
+      },
+      reason: /entity .*validUntilEventId.*missing-event.*owning turn/i,
+    },
+    {
+      name: "a belief holder that is not a visible entity",
+      owningTurn: "first",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_claim");
+        if (operation.kind !== "put_claim") throw new Error("unreachable");
+        operation.claim = {
+          ...operation.claim,
+          scope: "belief",
+          holderId: "missing-entity",
+        };
+      },
+      reason: /claim .*holderId.*missing-entity.*visible entity/i,
+    },
+    {
+      name: "a claim subject that is not a visible entity",
+      owningTurn: "first",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_claim");
+        if (operation.kind !== "put_claim") throw new Error("unreachable");
+        operation.claim = {
+          ...operation.claim,
+          subjectEntityIds: ["missing-entity"],
+        };
+      },
+      reason: /claim .*subjectEntityIds.*missing-entity.*visible entity/i,
+    },
+    {
+      name: "a claim source that is not a visible event",
+      owningTurn: "first",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_claim");
+        if (operation.kind !== "put_claim") throw new Error("unreachable");
+        operation.claim = {
+          ...operation.claim,
+          sourceEventId: "missing-event",
+        };
+      },
+      reason: /claim .*sourceEventId.*missing-event.*visible event/i,
+    },
+    {
+      name: "an optional claim event that is not visible",
+      owningTurn: "first",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_claim");
+        if (operation.kind !== "put_claim") throw new Error("unreachable");
+        operation.claim = {
+          ...operation.claim,
+          learnedByEventId: "missing-event",
+        };
+      },
+      reason: /claim .*learnedByEventId.*missing-event.*visible event/i,
+    },
+    {
+      name: "an obligation source that is not a visible event",
+      owningTurn: "second",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_obligation");
+        if (operation.kind !== "put_obligation") throw new Error("unreachable");
+        operation.obligation = {
+          ...operation.obligation,
+          sourceEventId: "missing-event",
+        };
+      },
+      reason: /obligation .*sourceEventId.*missing-event.*visible event/i,
+    },
+    {
+      name: "an obligation participant that is not a visible entity",
+      owningTurn: "second",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_obligation");
+        if (operation.kind !== "put_obligation") throw new Error("unreachable");
+        operation.obligation = {
+          ...operation.obligation,
+          participantEntityIds: ["missing-entity"],
+        };
+      },
+      reason: /obligation .*participantEntityIds.*missing-entity.*visible entity/i,
+    },
+    {
+      name: "a pressure actor that is not a visible entity",
+      owningTurn: "second",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_obligation");
+        if (
+          operation.kind !== "put_obligation"
+          || operation.obligation.kind !== "pressure"
+        ) {
+          throw new Error("Expected a pressure fixture");
+        }
+        operation.obligation = {
+          ...operation.obligation,
+          actorOrForceId: "missing-entity",
+        };
+      },
+      reason: /obligation .*actorOrForceId.*missing-entity.*visible entity/i,
+    },
+    {
+      name: "a scheduled-effect trigger with a dangling entity",
+      owningTurn: "second",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_obligation");
+        if (operation.kind !== "put_obligation") throw new Error("unreachable");
+        const obligation = operation.obligation;
+        operation.obligation = {
+          id: obligation.id,
+          worldId: obligation.worldId,
+          branchId: obligation.branchId,
+          sourceEventId: obligation.sourceEventId,
+          participantEntityIds: obligation.participantEntityIds,
+          kind: "scheduled_effect",
+          causalStrength: "committed",
+          description: "The archive seals when the location is entered.",
+          trigger: {
+            kind: "location_entered",
+            locationId: "missing-location",
+          },
+          preventionConditions: [],
+          status: "pending",
+        };
+      },
+      reason: /obligation .*trigger.*missing-location.*visible entity/i,
+    },
+    {
+      name: "a pressure condition with a dangling claim",
+      owningTurn: "second",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_obligation");
+        if (
+          operation.kind !== "put_obligation"
+          || operation.obligation.kind !== "pressure"
+        ) {
+          throw new Error("Expected a pressure fixture");
+        }
+        operation.obligation = {
+          ...operation.obligation,
+          advancementConditions: [{
+            trigger: {
+              kind: "claim_changed",
+              claimId: "missing-claim",
+            },
+            polarity: "is_true",
+          }],
+        };
+      },
+      reason: /obligation .*advancementConditions.*missing-claim.*visible claim/i,
+    },
+    {
+      name: "outcome evidence that is not a visible claim",
+      owningTurn: "first",
+      mutate: (stored) => {
+        stored.outcome = {
+          ...stored.outcome,
+          enablingClaimIds: ["missing-claim"],
+        };
+      },
+      reason: /outcome .*enablingClaimIds.*missing-claim.*visible claim/i,
+    },
+    {
+      name: "an outcome event outside its owning turn",
+      owningTurn: "first",
+      mutate: (stored) => {
+        stored.outcome = {
+          ...stored.outcome,
+          resultingEventIds: ["missing-event"],
+        };
+      },
+      reason: /outcome .*resultingEventIds.*missing-event.*owning turn/i,
+    },
+    {
+      name: "an event link whose explained event is not on its owning turn",
+      owningTurn: "third",
+      mutate: (stored) => {
+        stored.eventLinks[0] = {
+          ...stored.eventLinks[0]!,
+          fromEventId: "missing-event",
+        };
+      },
+      reason: /event link .*fromEventId.*missing-event.*owning turn/i,
+    },
+    {
+      name: "an event link whose target is not strictly earlier",
+      owningTurn: "third",
+      mutate: (stored) => {
+        stored.eventLinks[0] = {
+          ...stored.eventLinks[0]!,
+          toEventId: stored.eventLinks[0]!.fromEventId,
+        };
+      },
+      reason: /event link .*cause.*strictly earlier/i,
+    },
+    {
+      name: "a transition cause that is not a visible event",
+      owningTurn: "second",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "transition_claim");
+        if (operation.kind !== "transition_claim") {
+          throw new Error("unreachable");
+        }
+        operation.causedByEventId = "missing-event";
+        operation.validUntilEventId = "missing-event";
+      },
+      reason: /transition cause missing-event.*visible event/i,
+    },
+  ];
+
+  it.each(corruptionCases)(
+    "rejects $name with owning-turn attribution and a cause",
+    ({ owningTurn, mutate, reason }) => {
+      const fixture = createFixture();
+      const committedTurns = [
+        fixture.first,
+        fixture.second,
+        fixture.third,
+      ];
+      const owningIndex = {
+        first: 0,
+        second: 1,
+        third: 2,
+      }[owningTurn];
+      const corrupt = structuredClone(asStoredTurn(
+        committedTurns[owningIndex]!,
+      ));
+      mutate(corrupt);
+      const history = committedTurns
+        .slice(0, owningIndex)
+        .map(asStoredTurn);
+      history.push(corrupt);
+
+      expectReplayCorruption(
+        () => replayAcceptedTurns(history),
+        corrupt.turn.id,
+        reason,
+      );
+
+      fixture.ledger.close();
+    },
+  );
+
   it("rejects missing transition targets and conflicting immutable IDs", () => {
     const fixture = createFixture();
     const { ledger, first, second } = fixture;

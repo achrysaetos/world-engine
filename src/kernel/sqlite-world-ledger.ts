@@ -862,6 +862,12 @@ export class SqliteWorldLedger {
         (turn) => this.loadStoredAcceptedTurn(turn),
       )
       : [];
+    if (branch && effectiveTurns.length > 0) {
+      replayAcceptedTurns(effectiveTurns, {
+        worldId: branch.worldId,
+        branchId: branch.id,
+      });
+    }
     const entities = new Map<string, {
       id: string;
       lineageId: string;

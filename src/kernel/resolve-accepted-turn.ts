@@ -187,9 +187,7 @@ const validateExistingReferences = (
 
   for (const transition of draft.claimTransitions) {
     requireExisting(transition.claim, visibility.claims, "claim");
-    if (transition.causedByEvent) {
-      requireExisting(transition.causedByEvent, visibility.events, "event");
-    }
+    requireExisting(transition.causedByEvent, visibility.events, "event");
   }
   for (const transition of draft.obligationTransitions) {
     if (transition.obligation.source === "existing") {
@@ -205,9 +203,7 @@ const validateExistingReferences = (
         );
       }
     }
-    if (transition.causedByEvent) {
-      requireExisting(transition.causedByEvent, visibility.events, "event");
-    }
+    requireExisting(transition.causedByEvent, visibility.events, "event");
   }
 };
 
@@ -492,7 +488,7 @@ export const resolveAcceptedTurn = (
       acceptedOperationSchema.parse({ kind: "put_claim", claim })),
     ...draft.claimTransitions.map((transition) => {
       const causedByEventId = resolveReference(
-        transition.causedByEvent!,
+        transition.causedByEvent,
         keyMaps.events,
       );
       return acceptedOperationSchema.parse({
@@ -514,7 +510,7 @@ export const resolveAcceptedTurn = (
         ),
         status: transition.status,
         causedByEventId: resolveReference(
-          transition.causedByEvent!,
+          transition.causedByEvent,
           keyMaps.events,
         ),
       })),

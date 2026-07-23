@@ -334,7 +334,7 @@ export type DraftCondition = {
 export type ClaimTransitionDraft = {
   claim: ClaimReference;
   status: ClaimStatus;
-  causedByEvent?: EventReference | undefined;
+  causedByEvent: EventReference;
 };
 
 export type ObligationTransitionDraft = {
@@ -343,7 +343,7 @@ export type ObligationTransitionDraft = {
     | ThreadObligation["status"]
     | ScheduledEffectObligation["status"]
     | PressureObligation["status"];
-  causedByEvent?: EventReference | undefined;
+  causedByEvent: EventReference;
 };
 
 export type AcceptedTurnDraft = {

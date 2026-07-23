@@ -5,6 +5,10 @@ import {
   acceptedTurnRecordSchema,
   eventLinkRecordSchema,
 } from "../../src/kernel/schemas.js";
+import type {
+  ClaimTransitionDraft,
+  ObligationTransitionDraft,
+} from "../../src/kernel/types.js";
 
 type DraftFixture = {
   worldId: string;
@@ -285,7 +289,7 @@ describe("acceptedTurnDraftSchema", () => {
     expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(false);
   });
 
-  it("requires transitions to cite a causal event", () => {
+  it("requires transition causes in the schema and public draft types", () => {
     const draft = validDraft();
     draft.claimTransitions = [
       { claim: { source: "draft", key: "claim-unlocked" }, status: "invalidated" },
@@ -294,7 +298,49 @@ describe("acceptedTurnDraftSchema", () => {
       { obligation: { source: "draft", key: "thread-rumor" }, status: "resolved" },
     ];
 
-    expect(acceptedTurnDraftSchema.safeParse(draft).success).toBe(false);
+    const result = acceptedTurnDraftSchema.safeParse(draft);
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("Expected missing causes to be rejected");
+    expect(result.error.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        code: "invalid_type",
+        path: ["claimTransitions", 0, "causedByEvent"],
+      }),
+      expect.objectContaining({
+        code: "invalid_type",
+        path: ["obligationTransitions", 0, "causedByEvent"],
+      }),
+    ]));
+
+    const validClaimTransition: ClaimTransitionDraft = {
+      claim: { source: "draft", key: "claim-unlocked" },
+      status: "invalidated",
+      causedByEvent: { source: "draft", key: "event-opened" },
+    };
+    const validObligationTransition: ObligationTransitionDraft = {
+      obligation: { source: "draft", key: "thread-rumor" },
+      status: "resolved",
+      causedByEvent: { source: "draft", key: "event-opened" },
+    };
+    const claimCauseSource = (transition: ClaimTransitionDraft) =>
+      transition.causedByEvent.source;
+    const obligationCauseSource = (transition: ObligationTransitionDraft) =>
+      transition.causedByEvent.source;
+    expect(claimCauseSource(validClaimTransition)).toBe("draft");
+    expect(obligationCauseSource(validObligationTransition)).toBe("draft");
+
+    // @ts-expect-error Claim transitions require causedByEvent.
+    const missingClaimCause: ClaimTransitionDraft = {
+      claim: { source: "draft", key: "claim-unlocked" },
+      status: "invalidated",
+    };
+    // @ts-expect-error Obligation transitions require causedByEvent.
+    const missingObligationCause: ObligationTransitionDraft = {
+      obligation: { source: "draft", key: "thread-rumor" },
+      status: "resolved",
+    };
+    expect(missingClaimCause).not.toHaveProperty("causedByEvent");
+    expect(missingObligationCause).not.toHaveProperty("causedByEvent");
   });
 
   it("requires a causal target to predate the event it explains", () => {

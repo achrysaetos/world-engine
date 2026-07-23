@@ -406,6 +406,41 @@ describe("SqliteWorldLedger.commitAcceptedTurn", () => {
     ledger.close();
   });
 
+  it("refuses to allocate or write on top of corrupt effective history", () => {
+    const path = createDatabasePath();
+    const { ledger, generatedIdCount } = createLedger(path);
+    const created = createWorld(ledger);
+    const first = ledger.commitAcceptedTurn(
+      createDraft(created.world.id, created.rootBranch.id),
+    );
+    const allocatedBeforeAttempt = generatedIdCount();
+    const countsBeforeAttempt = tableCounts(path);
+    const operations = structuredClone(first.turn.acceptedOperations);
+    const entityOperation = operations.find(({ kind }) =>
+      kind === "put_entity");
+    if (!entityOperation || entityOperation.kind !== "put_entity") {
+      throw new Error("Expected the fixture to create an entity");
+    }
+    entityOperation.entity.introducedByEventId = "missing-event";
+    const database = new DatabaseSync(path);
+    database.prepare(
+      "UPDATE turns SET accepted_operations_json = ? WHERE id = ?",
+    ).run(JSON.stringify(operations), first.turn.id);
+    database.close();
+
+    expect(() => ledger.commitAcceptedTurn(createDraft(
+      created.world.id,
+      created.rootBranch.id,
+      first.turn.id,
+    ))).toThrow(
+      new RegExp(`Corrupt stored turn ${first.turn.id}.*introducedByEventId`, "i"),
+    );
+    expect(generatedIdCount()).toBe(allocatedBeforeAttempt);
+    expect(tableCounts(path)).toEqual(countsBeforeAttempt);
+
+    ledger.close();
+  });
+
   it("rolls back all writes when duplicate links violate storage constraints", () => {
     const path = createDatabasePath();
     const { ledger } = createLedger(path);

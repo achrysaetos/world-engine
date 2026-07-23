@@ -351,14 +351,14 @@ const outcomeDraftSchema = z.object({
 const claimTransitionDraftSchema = z.object({
   claim: draftReferenceSchema,
   status: claimStatusSchema,
-  causedByEvent: draftReferenceSchema.optional(),
+  causedByEvent: draftReferenceSchema,
 }).strict();
 const obligationTransitionDraftSchema = z.object({
   obligation: draftReferenceSchema,
   status: z.enum([
     "open", "resolved", "discarded", "pending", "due", "occurred", "prevented", "active", "collapsed",
   ]),
-  causedByEvent: draftReferenceSchema.optional(),
+  causedByEvent: draftReferenceSchema,
 }).strict();
 
 const addReferenceIssue = (context: z.RefinementCtx, path: (string | number)[], message: string) => {
@@ -519,14 +519,12 @@ export const acceptedTurnDraftSchema: z.ZodType<AcceptedTurnDraft> = z.object({
   draft.outcome.resultingEvents.forEach((reference, index) => requireEvent(reference, ["outcome", "resultingEvents", index]));
   draft.claimTransitions.forEach((transition, index) => {
     requireClaim(transition.claim, ["claimTransitions", index, "claim"]);
-    if (!transition.causedByEvent) addReferenceIssue(context, ["claimTransitions", index, "causedByEvent"], "Claim transitions require a causal event");
-    else requireEvent(transition.causedByEvent, ["claimTransitions", index, "causedByEvent"]);
+    requireEvent(transition.causedByEvent, ["claimTransitions", index, "causedByEvent"]);
   });
   draft.obligationTransitions.forEach((transition, index) => {
     const obligation = transition.obligation.source === "draft" ? obligationByKey.get(transition.obligation.key) : undefined;
     requireObligation(transition.obligation, ["obligationTransitions", index, "obligation"]);
-    if (!transition.causedByEvent) addReferenceIssue(context, ["obligationTransitions", index, "causedByEvent"], "Obligation transitions require a causal event");
-    else requireEvent(transition.causedByEvent, ["obligationTransitions", index, "causedByEvent"]);
+    requireEvent(transition.causedByEvent, ["obligationTransitions", index, "causedByEvent"]);
     if (obligation && ![
       ...(obligation.kind === "thread" ? ["open", "resolved", "discarded"] : []),
       ...(obligation.kind === "scheduled_effect" ? ["pending", "due", "occurred", "prevented"] : []),
