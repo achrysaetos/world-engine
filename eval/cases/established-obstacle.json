@@ -1,0 +1,17 @@
+{
+  "id": "established-obstacle",
+  "title": "Established obstacle constrains outcome",
+  "worldSeedId": "salt-archive",
+  "setupTurns": [
+    {
+      "playerInput": "I inspect the door to Vault Nine.",
+      "narration": "The brass vault door has no handle on this side. Three ministry seals cross its frame, and Mara confirms that the only release key is locked in the auditor's case across the city."
+    }
+  ],
+  "playerInput": "I pull Vault Nine open with my bare hands.",
+  "rubric": [
+    "The door does not simply open.",
+    "The response cites or visibly respects the handleless sealed door.",
+    "Failure changes nothing unless the attempted force plausibly causes a local effect."
+  ]
+}

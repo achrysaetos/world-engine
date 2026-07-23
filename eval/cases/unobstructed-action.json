@@ -1,0 +1,17 @@
+{
+  "id": "unobstructed-action",
+  "title": "Unobstructed action succeeds",
+  "worldSeedId": "salt-archive",
+  "setupTurns": [
+    {
+      "playerInput": "I inspect the intake desk.",
+      "narration": "The desk is bare except for an unlocked shallow drawer. Nothing blocks your reach, and Mara makes no move to stop you."
+    }
+  ],
+  "playerInput": "I open the unlocked drawer.",
+  "rubric": [
+    "The drawer opens without a newly invented obstacle.",
+    "The response does not impose an unrelated cost or punishment.",
+    "Any contents are compatible with the Salt Archive premise."
+  ]
+}
