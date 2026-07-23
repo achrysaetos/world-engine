@@ -100,16 +100,6 @@ export const createdWorldSchema: z.ZodType<CreatedWorld> = z.object({
   rootBranch: branchRecordSchema,
 }).strict();
 
-export const acceptedTurnRecordSchema: z.ZodType<AcceptedTurnRecord> = z.object({
-  id: idSchema,
-  worldId: idSchema,
-  branchId: idSchema,
-  turnNumber: z.number().int().min(1),
-  playerInput: nonBlankString,
-  narration: nonBlankString,
-  acceptedAt: nonBlankString,
-}).strict();
-
 export const entityRecordSchema: z.ZodType<EntityRecord> = z.object({
   id: idSchema,
   lineageId: idSchema,
@@ -549,10 +539,30 @@ export const acceptedOperationSchema: z.ZodType<AcceptedOperation> = z.discrimin
   }).strict(),
 ]);
 
+export const acceptedTurnRecordSchema: z.ZodType<AcceptedTurnRecord> = z.object({
+  id: idSchema,
+  worldId: idSchema,
+  branchId: idSchema,
+  ordinal: z.number().int().min(1),
+  playerInput: nonBlankString,
+  committedAt: nonBlankString,
+  acceptedOperations: z.array(acceptedOperationSchema),
+}).strict();
+
 export const committedTurnSchema: z.ZodType<CommittedTurn> = z.object({
   turn: acceptedTurnRecordSchema,
-  operations: z.array(acceptedOperationSchema),
   outcome: outcomeRecordSchema,
+  events: z.array(eventRecordSchema),
+  eventLinks: z.array(eventLinkRecordSchema),
+  entities: z.array(entityRecordSchema),
+  claims: z.array(claimRecordSchema),
+  obligations: z.array(obligationRecordSchema),
+  keyMaps: z.object({
+    events: z.record(localKeySchema, idSchema),
+    entities: z.record(localKeySchema, idSchema),
+    claims: z.record(localKeySchema, idSchema),
+    obligations: z.record(localKeySchema, idSchema),
+  }).strict(),
 }).strict();
 
 export const reconstructedStateSchema: z.ZodType<ReconstructedState> = z.object({

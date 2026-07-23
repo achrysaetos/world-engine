@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   acceptedOperationSchema,
   acceptedTurnDraftSchema,
+  acceptedTurnRecordSchema,
   eventLinkRecordSchema,
 } from "../../src/kernel/schemas.js";
 
@@ -83,6 +84,24 @@ const validDraft = (): DraftFixture => ({
 });
 
 describe("acceptedTurnDraftSchema", () => {
+  it("parses model-free persisted turn records and rejects narration", () => {
+    const record = {
+      id: "turn-1",
+      worldId: "world-1",
+      branchId: "branch-1",
+      ordinal: 1,
+      playerInput: "I open the archive door.",
+      committedAt: "2026-07-23T00:00:00.000Z",
+      acceptedOperations: [],
+    };
+
+    expect(acceptedTurnRecordSchema.parse(record)).toEqual(record);
+    expect(acceptedTurnRecordSchema.safeParse({
+      ...record,
+      narration: "The door opens.",
+    }).success).toBe(false);
+  });
+
   it("accepts a minimal valid AcceptedTurnDraft", () => {
     expect(acceptedTurnDraftSchema.parse(validDraft())).toMatchObject({
       worldId: "world-1",

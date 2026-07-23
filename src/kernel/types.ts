@@ -84,10 +84,10 @@ export type AcceptedTurnRecord = {
   id: string;
   worldId: string;
   branchId: string;
-  turnNumber: number;
+  ordinal: number;
   playerInput: string;
-  narration: string;
-  acceptedAt: string;
+  committedAt: string;
+  acceptedOperations: AcceptedOperation[];
 };
 
 export type EntityRecord = {
@@ -367,8 +367,18 @@ export type AcceptedOperation =
 
 export type CommittedTurn = {
   turn: AcceptedTurnRecord;
-  operations: AcceptedOperation[];
   outcome: OutcomeRecord;
+  events: EventRecord[];
+  eventLinks: EventLinkRecord[];
+  entities: EntityRecord[];
+  claims: ClaimRecord[];
+  obligations: ObligationRecord[];
+  keyMaps: {
+    events: Record<string, string>;
+    entities: Record<string, string>;
+    claims: Record<string, string>;
+    obligations: Record<string, string>;
+  };
 };
 
 export type ReconstructedState = {

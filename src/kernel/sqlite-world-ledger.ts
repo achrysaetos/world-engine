@@ -2,14 +2,23 @@ import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
+  acceptedTurnDraftSchema,
   branchRecordSchema,
   createWorldInputSchema,
   worldRecordSchema,
 } from "./schemas.js";
+import {
+  resolveAcceptedTurn,
+  type AcceptedTurnVisibility,
+} from "./resolve-accepted-turn.js";
 import type {
+  AcceptedTurnDraft,
   BranchRecord,
+  CommittedTurn,
   CreateWorldInput,
   CreatedWorld,
+  EntityKind,
+  ObligationRecord,
   WorldRecord,
 } from "./types.js";
 
@@ -19,6 +28,16 @@ export type SqliteWorldLedgerOptions = {
   mode?: LedgerOpenMode | undefined;
   now?: (() => string) | undefined;
   generateId?: (() => string) | undefined;
+  beforeWriteStage?: ((
+    stage:
+      | "turn"
+      | "events"
+      | "entities"
+      | "claims"
+      | "obligations"
+      | "outcome"
+      | "links",
+  ) => void) | undefined;
 };
 
 type WorldRow = {
@@ -36,6 +55,22 @@ type BranchRow = {
   forked_from_turn_id: string | null;
   name: string;
   created_at: string;
+};
+
+type HeadTurnRow = {
+  id: string;
+  ordinal: number;
+};
+
+type VisibleEntityRow = {
+  id: string;
+  lineage_id: string;
+  type: EntityKind;
+};
+
+type VisibleObligationRow = {
+  id: string;
+  kind: ObligationRecord["kind"];
 };
 
 const schemaSql = `
@@ -182,11 +217,14 @@ export class SqliteWorldLedger {
   private readonly database: DatabaseSync;
   private readonly now: () => string;
   private readonly generateId: () => string;
+  private readonly beforeWriteStage:
+    NonNullable<SqliteWorldLedgerOptions["beforeWriteStage"]>;
 
   constructor(path: string, options: SqliteWorldLedgerOptions = {}) {
     const mode = options.mode ?? "read-write";
     this.now = options.now ?? (() => new Date().toISOString());
     this.generateId = options.generateId ?? randomUUID;
+    this.beforeWriteStage = options.beforeWriteStage ?? (() => undefined);
 
     if (mode === "read-only") {
       if (path === ":memory:" || !existsSync(path)) {
@@ -291,6 +329,194 @@ export class SqliteWorldLedger {
     return row ? this.parseBranch(row) : undefined;
   }
 
+  commitAcceptedTurn(input: AcceptedTurnDraft): CommittedTurn {
+    const draft = acceptedTurnDraftSchema.parse(input);
+    const resolved = resolveAcceptedTurn(
+      draft,
+      this.loadAcceptedTurnVisibility(draft.branchId),
+      {
+        generateId: this.generateId,
+        now: this.now,
+      },
+    );
+
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const head = this.readHeadTurn(draft.branchId);
+      if (
+        (head?.id ?? null) !== draft.expectedHeadTurnId
+        || (head?.ordinal ?? 0) + 1 !== resolved.turn.ordinal
+      ) {
+        throw new Error("Branch head changed while committing accepted turn");
+      }
+
+      this.beforeWriteStage("turn");
+      this.database.prepare(
+        `INSERT INTO turns (
+          id, world_id, branch_id, ordinal, player_input, committed_at,
+          accepted_operations_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        resolved.turn.id,
+        resolved.turn.worldId,
+        resolved.turn.branchId,
+        resolved.turn.ordinal,
+        resolved.turn.playerInput,
+        resolved.turn.committedAt,
+        JSON.stringify(resolved.turn.acceptedOperations),
+      );
+
+      this.beforeWriteStage("events");
+      const insertEvent = this.database.prepare(
+        `INSERT INTO events (
+          id, world_id, branch_id, turn_id, ordinal, summary,
+          participant_ids_json, location_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      resolved.events.forEach((event, index) => {
+        insertEvent.run(
+          event.id,
+          event.worldId,
+          event.branchId,
+          event.turnId,
+          index + 1,
+          event.summary,
+          JSON.stringify(event.participantIds),
+          event.locationId ?? null,
+        );
+      });
+
+      this.beforeWriteStage("entities");
+      const insertEntity = this.database.prepare(
+        `INSERT INTO entities (
+          id, lineage_id, world_id, branch_id, type, canonical_name,
+          aliases_json, status, description, introduced_by_event_id,
+          valid_until_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const entity of resolved.entities) {
+        insertEntity.run(
+          entity.id,
+          entity.lineageId,
+          entity.worldId,
+          entity.branchId,
+          entity.type,
+          entity.canonicalName ?? null,
+          JSON.stringify(entity.aliases),
+          entity.status,
+          entity.description ?? null,
+          entity.introducedByEventId,
+          entity.validUntilEventId ?? null,
+        );
+      }
+
+      this.beforeWriteStage("claims");
+      const insertClaim = this.database.prepare(
+        `INSERT INTO claims (
+          id, world_id, branch_id, scope, holder_id,
+          subject_entity_ids_json, relation_key, object_json, text, stance,
+          confidence, status, visibility, source_event_id,
+          learned_by_event_id, disclosed_by_event_id, valid_until_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const claim of resolved.claims) {
+        insertClaim.run(
+          claim.id,
+          claim.worldId,
+          claim.branchId,
+          claim.scope,
+          claim.holderId ?? null,
+          JSON.stringify(claim.subjectEntityIds),
+          claim.relationKey ?? null,
+          claim.object === undefined ? null : JSON.stringify(claim.object),
+          claim.text,
+          claim.stance,
+          claim.confidence ?? null,
+          claim.status,
+          claim.visibility,
+          claim.sourceEventId,
+          claim.learnedByEventId ?? null,
+          claim.disclosedByEventId ?? null,
+          claim.validUntilEventId ?? null,
+        );
+      }
+
+      this.beforeWriteStage("obligations");
+      const insertObligation = this.database.prepare(
+        `INSERT INTO obligations (
+          id, world_id, branch_id, source_event_id,
+          participant_entity_ids_json, kind, causal_strength, description,
+          salience, trigger_json, prevention_conditions_json, name,
+          actor_or_force_id, objective, stage, stages_json,
+          advancement_conditions_json, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const obligation of resolved.obligations) {
+        const optionalFields = this.obligationSqlFields(obligation);
+        insertObligation.run(
+          obligation.id,
+          obligation.worldId,
+          obligation.branchId,
+          obligation.sourceEventId,
+          JSON.stringify(obligation.participantEntityIds),
+          obligation.kind,
+          obligation.causalStrength,
+          optionalFields.description,
+          optionalFields.salience,
+          optionalFields.triggerJson,
+          optionalFields.preventionConditionsJson,
+          optionalFields.name,
+          optionalFields.actorOrForceId,
+          optionalFields.objective,
+          optionalFields.stage,
+          optionalFields.stagesJson,
+          optionalFields.advancementConditionsJson,
+          obligation.status,
+        );
+      }
+
+      this.beforeWriteStage("outcome");
+      this.database.prepare(
+        `INSERT INTO outcomes (
+          id, world_id, branch_id, turn_id, attempted_action, resolution,
+          enabling_claim_ids_json, obstructing_claim_ids_json,
+          resulting_event_ids_json, justification
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        resolved.outcome.id,
+        resolved.outcome.worldId,
+        resolved.outcome.branchId,
+        resolved.outcome.turnId,
+        resolved.outcome.attemptedAction,
+        resolved.outcome.resolution,
+        JSON.stringify(resolved.outcome.enablingClaimIds),
+        JSON.stringify(resolved.outcome.obstructingClaimIds),
+        JSON.stringify(resolved.outcome.resultingEventIds),
+        resolved.outcome.justification,
+      );
+
+      this.beforeWriteStage("links");
+      const insertLink = this.database.prepare(
+        `INSERT INTO event_links (from_event_id, to_event_id, type)
+         VALUES (?, ?, ?)`,
+      );
+      for (const link of resolved.eventLinks) {
+        insertLink.run(link.fromEventId, link.toEventId, link.type);
+      }
+
+      this.database.exec("COMMIT");
+    } catch (error) {
+      try {
+        this.database.exec("ROLLBACK");
+      } catch {
+        // The transaction may already have been rolled back by SQLite.
+      }
+      throw error;
+    }
+
+    return resolved;
+  }
+
   private bootstrap(database: DatabaseSync): void {
     database.exec("BEGIN IMMEDIATE");
     try {
@@ -317,6 +543,113 @@ export class SqliteWorldLedger {
   private readSchemaVersion(database: DatabaseSync): number {
     const row = database.prepare("PRAGMA user_version").get() as { user_version: number };
     return row.user_version;
+  }
+
+  private readHeadTurn(branchId: string): HeadTurnRow | undefined {
+    return this.database.prepare(
+      `SELECT id, ordinal
+       FROM turns
+       WHERE branch_id = ?
+       ORDER BY ordinal DESC
+       LIMIT 1`,
+    ).get(branchId) as HeadTurnRow | undefined;
+  }
+
+  private loadAcceptedTurnVisibility(branchId: string): AcceptedTurnVisibility {
+    const head = this.readHeadTurn(branchId);
+    const entities = this.database.prepare(
+      "SELECT id, lineage_id, type FROM entities WHERE branch_id = ?",
+    ).all(branchId) as unknown as VisibleEntityRow[];
+    const claims = this.database.prepare(
+      "SELECT id FROM claims WHERE branch_id = ?",
+    ).all(branchId) as unknown as Array<{ id: string }>;
+    const obligations = this.database.prepare(
+      "SELECT id, kind FROM obligations WHERE branch_id = ?",
+    ).all(branchId) as unknown as VisibleObligationRow[];
+    const events = this.database.prepare(
+      "SELECT id FROM events WHERE branch_id = ?",
+    ).all(branchId) as unknown as Array<{ id: string }>;
+
+    return {
+      branch: this.getBranch(branchId),
+      headTurnId: head?.id ?? null,
+      nextOrdinal: (head?.ordinal ?? 0) + 1,
+      entities: new Map(entities.map((entity) => [
+        entity.id,
+        {
+          id: entity.id,
+          lineageId: entity.lineage_id,
+          type: entity.type,
+        },
+      ])),
+      claims: new Set(claims.map((claim) => claim.id)),
+      obligations: new Map(obligations.map((obligation) => [
+        obligation.id,
+        obligation,
+      ])),
+      events: new Set(events.map((event) => event.id)),
+    };
+  }
+
+  private obligationSqlFields(obligation: ObligationRecord): {
+    description: string | null;
+    salience: string | null;
+    triggerJson: string | null;
+    preventionConditionsJson: string | null;
+    name: string | null;
+    actorOrForceId: string | null;
+    objective: string | null;
+    stage: number | null;
+    stagesJson: string | null;
+    advancementConditionsJson: string | null;
+  } {
+    switch (obligation.kind) {
+      case "thread":
+        return {
+          description: obligation.description,
+          salience: obligation.salience,
+          triggerJson: null,
+          preventionConditionsJson: null,
+          name: null,
+          actorOrForceId: null,
+          objective: null,
+          stage: null,
+          stagesJson: null,
+          advancementConditionsJson: null,
+        };
+      case "scheduled_effect":
+        return {
+          description: obligation.description,
+          salience: null,
+          triggerJson: JSON.stringify(obligation.trigger),
+          preventionConditionsJson: JSON.stringify(
+            obligation.preventionConditions,
+          ),
+          name: null,
+          actorOrForceId: null,
+          objective: null,
+          stage: null,
+          stagesJson: null,
+          advancementConditionsJson: null,
+        };
+      case "pressure":
+        return {
+          description: null,
+          salience: null,
+          triggerJson: null,
+          preventionConditionsJson: JSON.stringify(
+            obligation.preventionConditions,
+          ),
+          name: obligation.name,
+          actorOrForceId: obligation.actorOrForceId ?? null,
+          objective: obligation.objective,
+          stage: obligation.stage,
+          stagesJson: JSON.stringify(obligation.stages),
+          advancementConditionsJson: JSON.stringify(
+            obligation.advancementConditions,
+          ),
+        };
+    }
   }
 
   private parseWorld(row: WorldRow): WorldRecord {
