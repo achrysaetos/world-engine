@@ -783,6 +783,19 @@ describe("replayAcceptedTurns", () => {
       reason: /event .*locationId.*missing-location.*visible entity/i,
     },
     {
+      name: "an event location that is a visible character",
+      owningTurn: "first",
+      mutate: (stored) => {
+        const operation = requireOperation(stored, "put_entity");
+        if (operation.kind !== "put_entity") throw new Error("unreachable");
+        stored.events[0] = {
+          ...stored.events[0]!,
+          locationId: operation.entity.id,
+        };
+      },
+      reason: /event .*locationId.*character.*location entity/i,
+    },
+    {
       name: "an entity introduction outside its owning turn",
       owningTurn: "first",
       mutate: (stored) => {
@@ -954,6 +967,35 @@ describe("replayAcceptedTurns", () => {
         };
       },
       reason: /obligation .*advancementConditions.*missing-claim.*visible claim/i,
+    },
+    {
+      name: "a pressure location condition that names a visible character",
+      owningTurn: "second",
+      mutate: (stored) => {
+        const entityOperation = requireOperation(stored, "put_entity");
+        const obligationOperation = requireOperation(
+          stored,
+          "put_obligation",
+        );
+        if (
+          entityOperation.kind !== "put_entity"
+          || obligationOperation.kind !== "put_obligation"
+          || obligationOperation.obligation.kind !== "pressure"
+        ) {
+          throw new Error("Expected character and pressure fixtures");
+        }
+        obligationOperation.obligation = {
+          ...obligationOperation.obligation,
+          advancementConditions: [{
+            trigger: {
+              kind: "location_entered",
+              locationId: entityOperation.entity.id,
+            },
+            polarity: "is_true",
+          }],
+        };
+      },
+      reason: /obligation .*advancementConditions.*locationId.*character.*location entity/i,
     },
     {
       name: "outcome evidence that is not a visible claim",

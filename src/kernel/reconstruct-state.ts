@@ -78,7 +78,7 @@ const obligationStatuses = (
 };
 
 const requireVisibleReference = (
-  visibleIds: ReadonlySet<string>,
+  visibleIds: { has(id: string): boolean },
   id: string,
   owner: string,
   field: string,
@@ -91,28 +91,46 @@ const requireVisibleReference = (
   }
 };
 
+const requireVisibleLocationReference = (
+  entities: ReadonlyMap<string, EntityRecord>,
+  id: string,
+  owner: string,
+  field: string,
+) => {
+  const entity = entities.get(id);
+  if (!entity) {
+    throw new Error(
+      `${owner} ${field} references ${id}, which is not a visible entity`,
+    );
+  }
+  if (entity.type !== "location") {
+    throw new Error(
+      `${owner} ${field} references ${id}, which is a ${entity.type} entity instead of a location entity`,
+    );
+  }
+};
+
 const validateTriggerReferences = (
   trigger: Trigger,
   owner: string,
   path: string,
-  entityIds: ReadonlySet<string>,
+  entities: ReadonlyMap<string, EntityRecord>,
   claimIds: ReadonlySet<string>,
   eventIds: ReadonlySet<string>,
 ) => {
   switch (trigger.kind) {
     case "location_entered":
-      requireVisibleReference(
-        entityIds,
+      requireVisibleLocationReference(
+        entities,
         trigger.locationId,
         owner,
         `${path}.locationId`,
-        "entity",
       );
       break;
     case "entities_present":
       trigger.entityIds.forEach((entityId) =>
         requireVisibleReference(
-          entityIds,
+          entities,
           entityId,
           owner,
           `${path}.entityIds`,
@@ -358,12 +376,11 @@ export const replayAcceptedTurns = (
             "entity",
           ));
         if (event.locationId !== undefined) {
-          requireVisibleReference(
-            visibleEntityIds,
+          requireVisibleLocationReference(
+            stagedEntityIds,
             event.locationId,
             `Event ${event.id}`,
             "locationId",
-            "entity",
           );
         }
       }
@@ -443,7 +460,7 @@ export const replayAcceptedTurns = (
             obligation.trigger,
             owner,
             "trigger",
-            visibleEntityIds,
+            stagedEntityIds,
             visibleClaimIds,
             visibleEventIds,
           );
@@ -452,7 +469,7 @@ export const replayAcceptedTurns = (
               condition.trigger,
               owner,
               `preventionConditions[${index}].trigger`,
-              visibleEntityIds,
+              stagedEntityIds,
               visibleClaimIds,
               visibleEventIds,
             ));
@@ -472,7 +489,7 @@ export const replayAcceptedTurns = (
               condition.trigger,
               owner,
               `advancementConditions[${index}].trigger`,
-              visibleEntityIds,
+              stagedEntityIds,
               visibleClaimIds,
               visibleEventIds,
             ));
@@ -481,7 +498,7 @@ export const replayAcceptedTurns = (
               condition.trigger,
               owner,
               `preventionConditions[${index}].trigger`,
-              visibleEntityIds,
+              stagedEntityIds,
               visibleClaimIds,
               visibleEventIds,
             ));
