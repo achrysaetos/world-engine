@@ -1,6 +1,0 @@
-node_modules/
-dist/
-.env
-.world-engine/
-coverage/
-*.log
