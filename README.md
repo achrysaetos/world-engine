@@ -1,0 +1,3 @@
+# World engine
+
+Let's play a llm-powered text-based game like AI Dungeon, but we need to add the missing core component - a WORLD ENGINE. This world engine is essential because it determines *consequences/outcomes*; the player can say or do anything that's physically possible, but how the world reacts is up to the world engine. Determine how to write this world engine as a system prompt in the cleanest and most powerful way possible. The goal is to make the world feel alive.
